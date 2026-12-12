@@ -1,7 +1,8 @@
 import Image from "next/image";
-import { Compass, Eye, Linkedin, Mail, Phone, Sparkles, TrendingUp, UserCheck } from "lucide-react";
+import { Compass, Eye, Linkedin, Mail, Phone, TrendingUp } from "lucide-react";
 import { PROGRAM_CONFIG } from "@/config/program";
 import { MagneticButton } from "@/components/layout/MagneticButton";
+import { MentorshipOrbit } from "@/components/public/MentorshipOrbit";
 import { ScrollReveal } from "@/components/public/ScrollReveal";
 import { TiltCard } from "@/components/public/TiltCard";
 
@@ -87,57 +88,22 @@ export default function AboutPage() {
 
       {/* Dark Band: Mentorship Team & Contact Information */}
       <div className="mx-auto max-w-6xl px-4 py-16 sm:px-6">
-        <ScrollReveal className="mb-6">
+        <ScrollReveal className="mb-8 text-center">
+          <p className="text-xs font-semibold uppercase tracking-[0.2em] text-amber-300">
+            Leadership &amp; Guidance
+          </p>
           <h2
-            className="text-2xl font-bold text-white sm:text-3xl"
+            className="mt-2 text-2xl font-bold text-white sm:text-3xl"
             style={{ fontFamily: "var(--font-display)" }}
           >
             Mentorship &amp; Training Team
           </h2>
-          <p className="mt-1 text-xs text-slate-400">
-            Placeholder trainer profile — update with final trainer bio and credentials.
+          <p className="mx-auto mt-2 max-w-xl text-sm text-slate-400">
+            Guided by founders, academic leadership, and applied AI practitioners committed to building industry-ready talent.
           </p>
         </ScrollReveal>
 
-        <div className="grid gap-6 md:grid-cols-2">
-          <TiltCard>
-            <div className="flex items-start gap-4">
-              <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-white/15 bg-gradient-to-b from-white/[0.08] to-white/[0.02] text-slate-100">
-                <UserCheck className="h-5 w-5" strokeWidth={1.6} />
-              </div>
-              <div>
-                <h3 className="text-lg font-semibold text-white">
-                  Lead AI Trainer [Placeholder]
-                </h3>
-                <p className="text-xs font-medium text-amber-300">
-                  Applied ML &amp; Generative AI Mentor
-                </p>
-                <p className="mt-2 text-sm leading-relaxed text-slate-300">
-                  Guides students through Python AI workflows, model architecture decisions, and capstone project reviews.
-                </p>
-              </div>
-            </div>
-          </TiltCard>
-
-          <TiltCard delay={0.08}>
-            <div className="flex items-start gap-4">
-              <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-white/15 bg-gradient-to-b from-white/[0.08] to-white/[0.02] text-slate-100">
-                <Sparkles className="h-5 w-5" strokeWidth={1.6} />
-              </div>
-              <div>
-                <h3 className="text-lg font-semibold text-white">
-                  Program Coordination Team
-                </h3>
-                <p className="text-xs font-medium text-cyan-300">
-                  Student Support &amp; Cohort Operations
-                </p>
-                <p className="mt-2 text-sm leading-relaxed text-slate-300">
-                  Supports registration onboarding, payment verification, and weekly cohort progress.
-                </p>
-              </div>
-            </div>
-          </TiltCard>
-        </div>
+        <MentorshipOrbit />
 
         <section className="mt-12">
           <ScrollReveal>

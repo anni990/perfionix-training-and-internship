@@ -130,7 +130,14 @@ export const TOOLS_AND_TECH = [
   "Git & GitHub",
 ];
 
-export const BRANCH_OPTIONS = ["CSE", "IT", "ECE", "Mechanical", "Other"] as const;
+export const BRANCH_OPTIONS = [
+  "AI & DS",
+  "AI & ML",
+  "CSE",
+  "IT",
+  "ECE",
+  "Other",
+] as const;
 
 export const TECHNICAL_SKILL_OPTIONS = [
   "Python",

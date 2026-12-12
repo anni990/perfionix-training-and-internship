@@ -543,7 +543,7 @@ export function RegistrationForm() {
                     handleFieldChange("branch", val);
                   }}
                   onBlur={() => handleBlur("branch")}
-                  placeholder="Enter your branch (e.g. Civil, AI & DS, BCA)"
+                  placeholder="Enter your branch (e.g. Mechanical, Civil, BCA)"
                   aria-invalid={Boolean(branchError)}
                   className={`mt-2.5 w-full rounded-xl border bg-slate-950/90 px-4 py-2.5 text-sm text-white placeholder-slate-500 focus:outline-none ${
                     branchError
@@ -606,13 +606,13 @@ export function RegistrationForm() {
           {/* 6. LinkedIn URL */}
           <div>
             <label htmlFor="linkedin_url" className="block text-sm font-medium text-slate-200">
-              6. LinkedIn URL <span className="text-rose-400">*</span>
+              6. LinkedIn URL{" "}
+              <span className="text-xs font-normal text-slate-400">(Optional)</span>
             </label>
             <input
               id="linkedin_url"
               name="linkedin_url"
               type="url"
-              required
               value={form.linkedin_url}
               onChange={(e) => handleFieldChange("linkedin_url", e.target.value)}
               onBlur={() => handleBlur("linkedin_url")}
@@ -628,13 +628,13 @@ export function RegistrationForm() {
           {/* 7. GitHub URL */}
           <div>
             <label htmlFor="github_url" className="block text-sm font-medium text-slate-200">
-              7. GitHub URL <span className="text-rose-400">*</span>
+              7. GitHub URL{" "}
+              <span className="text-xs font-normal text-slate-400">(Optional)</span>
             </label>
             <input
               id="github_url"
               name="github_url"
               type="url"
-              required
               value={form.github_url}
               onChange={(e) => handleFieldChange("github_url", e.target.value)}
               onBlur={() => handleBlur("github_url")}

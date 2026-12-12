@@ -161,11 +161,17 @@ export function validateRegistrationFields(
     errors.email = "Enter a valid email address.";
   }
 
-  if (!isValidPlatformUrl(input.linkedin_url, "linkedin.com")) {
+  if (
+    input.linkedin_url.trim() &&
+    !isValidPlatformUrl(input.linkedin_url, "linkedin.com")
+  ) {
     errors.linkedin_url = "Enter a valid linkedin.com profile URL.";
   }
 
-  if (!isValidPlatformUrl(input.github_url, "github.com")) {
+  if (
+    input.github_url.trim() &&
+    !isValidPlatformUrl(input.github_url, "github.com")
+  ) {
     errors.github_url = "Enter a valid github.com profile URL.";
   }
 
