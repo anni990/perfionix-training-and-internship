@@ -29,7 +29,11 @@ function buildStudentWhere(params: URLSearchParams): Prisma.StudentWhereInput {
     where.branch = branch;
   }
 
-  if (status && ["Pending", "Verified", "Rejected"].includes(status)) {
+  if (status === "Success") {
+    where.payments = { some: { status: { in: ["Success", "Verified"] } } };
+  } else if (status === "Failed") {
+    where.payments = { some: { status: { in: ["Failed", "Rejected"] } } };
+  } else if (status && ["Pending", "Verified", "Rejected"].includes(status)) {
     where.payments = { some: { status } };
   }
 
@@ -54,14 +58,21 @@ export async function GET(request: NextRequest) {
         where,
         include: {
           payments: {
-            orderBy: { uploaded_at: "desc" },
+            orderBy: { created_at: "desc" },
             take: 1,
             select: {
               id: true,
               status: true,
+              is_test_payment: true,
               amount: true,
+              cashfree_order_id: true,
+              cashfree_payment_id: true,
+              payment_method: true,
+              failure_reason: true,
               screenshot_url: true,
               reject_reason: true,
+              created_at: true,
+              completed_at: true,
               uploaded_at: true,
             },
           },
@@ -89,8 +100,16 @@ export async function GET(request: NextRequest) {
       if (row.branch) branchSet.add(row.branch);
     }
 
+    const serializedStudents = students.map((s) => ({
+      ...s,
+      payments: s.payments.map((p) => ({
+        ...p,
+        amount: Number(p.amount),
+      })),
+    }));
+
     return NextResponse.json({
-      students,
+      students: serializedStudents,
       total,
       page,
       limit,

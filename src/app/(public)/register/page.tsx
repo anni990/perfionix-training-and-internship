@@ -15,7 +15,7 @@ export default function RegisterPage() {
           Register for {PROGRAM_CONFIG.title}
         </h1>
         <p className="mt-3 text-sm text-slate-300 sm:text-base">
-          Fill in your student details, upload your resume, pay using the QR code, and upload your payment success screenshot to submit.
+          Fill in your student details, upload your resume, and complete your registration securely via Cashfree Checkout.
         </p>
       </div>
 

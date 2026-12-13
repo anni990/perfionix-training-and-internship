@@ -34,10 +34,17 @@ interface StudentRow {
   created_at: string;
   payments: {
     id: string;
-    status: "Pending" | "Verified" | "Rejected";
+    status: "Pending" | "Success" | "Failed" | "Verified" | "Rejected";
+    is_test_payment?: boolean;
     amount: number;
-    screenshot_url: string;
+    cashfree_order_id?: string | null;
+    cashfree_payment_id?: string | null;
+    payment_method?: string | null;
+    failure_reason?: string | null;
+    screenshot_url: string | null;
     reject_reason: string | null;
+    created_at?: string;
+    completed_at?: string | null;
     uploaded_at: string;
   }[];
 }
@@ -181,11 +188,13 @@ export function StudentsTable() {
     }
   };
 
-  const statusPill = (paymentStatus?: "Pending" | "Verified" | "Rejected") => {
-    if (paymentStatus === "Verified") {
+  const statusPill = (
+    paymentStatus?: "Pending" | "Success" | "Failed" | "Verified" | "Rejected"
+  ) => {
+    if (paymentStatus === "Success" || paymentStatus === "Verified") {
       return "border-emerald-400/35 bg-emerald-400/15 text-emerald-300";
     }
-    if (paymentStatus === "Rejected") {
+    if (paymentStatus === "Failed" || paymentStatus === "Rejected") {
       return "border-rose-400/35 bg-rose-400/15 text-rose-300";
     }
     return "border-amber-400/35 bg-amber-400/15 text-amber-300";
@@ -251,9 +260,9 @@ export function StudentsTable() {
             className="rounded-xl border border-white/10 bg-[#090a0f] px-3 py-2 text-sm text-white focus:border-amber-300 focus:outline-none"
           >
             <option value="">All Payment Statuses</option>
+            <option value="Success">Successful</option>
             <option value="Pending">Pending</option>
-            <option value="Verified">Verified</option>
-            <option value="Rejected">Rejected</option>
+            <option value="Failed">Failed</option>
           </select>
         </div>
 
@@ -465,43 +474,57 @@ export function StudentsTable() {
                       </td>
                       <td className="px-4 py-3.5">
                         {latestPayment ? (
-                          <div className="flex items-center gap-2">
-                            <span
-                              className={`inline-block rounded-full border px-2 py-0.5 text-[11px] font-semibold ${statusPill(
-                                latestPayment.status
-                              )}`}
-                            >
-                              {latestPayment.status}
-                            </span>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setSelectedProof({
-                                  id: latestPayment.id,
-                                  amount: latestPayment.amount,
-                                  screenshot_url: latestPayment.screenshot_url,
-                                  status: latestPayment.status,
-                                  reject_reason: latestPayment.reject_reason,
-                                  uploaded_at: latestPayment.uploaded_at,
-                                  student: {
-                                    id: s.id,
-                                    student_name: s.student_name,
-                                    email: s.email,
-                                    mobile: s.mobile,
-                                    college_name: s.college_name,
-                                    branch: s.branch,
-                                  },
-                                })
-                              }
-                              title="View linked payment screenshot"
-                              className="inline-flex items-center gap-1 rounded-lg border border-white/10 bg-white/[0.04] px-2 py-1 text-[11px] text-slate-200 hover:border-amber-300/40 hover:text-amber-200"
-                            >
-                              <Eye className="h-3 w-3" />
-                              <span>Proof</span>
-                            </button>
+                          <div className="space-y-1">
+                            <div className="flex items-center gap-2">
+                              <span
+                                className={`inline-block rounded-full border px-2 py-0.5 text-[11px] font-semibold ${statusPill(
+                                  latestPayment.status
+                                )}`}
+                              >
+                                {latestPayment.status}
+                              </span>
+                              {latestPayment.is_test_payment ? (
+                                <span className="inline-block rounded-full border border-cyan-400/35 bg-cyan-400/15 px-1.5 py-0.5 text-[10px] font-semibold uppercase text-cyan-200">
+                                  Test
+                                </span>
+                              ) : null}
+                              {latestPayment.screenshot_url ? (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setSelectedProof({
+                                      id: latestPayment.id,
+                                      amount: latestPayment.amount,
+                                      screenshot_url: latestPayment.screenshot_url,
+                                      status: latestPayment.status,
+                                      reject_reason: latestPayment.reject_reason,
+                                      uploaded_at: latestPayment.uploaded_at,
+                                      student: {
+                                        id: s.id,
+                                        student_name: s.student_name,
+                                        email: s.email,
+                                        mobile: s.mobile,
+                                        college_name: s.college_name,
+                                        branch: s.branch,
+                                      },
+                                    })
+                                  }
+                                  title="View linked payment screenshot"
+                                  className="inline-flex items-center gap-1 rounded-lg border border-white/10 bg-white/[0.04] px-2 py-1 text-[11px] text-slate-200 hover:border-amber-300/40 hover:text-amber-200"
+                                >
+                                  <Eye className="h-3 w-3" />
+                                  <span>Proof</span>
+                                </button>
+                              ) : null}
+                            </div>
+                            {latestPayment.cashfree_order_id ? (
+                              <p className="font-mono text-[10px] text-slate-400">
+                                {latestPayment.cashfree_order_id}
+                              </p>
+                            ) : null}
                           </div>
                         ) : (
-                          <span className="text-xs text-slate-500">—</span>
+                          <span className="text-xs text-slate-500">Pending</span>
                         )}
                       </td>
                       <td className="px-4 py-3.5 text-xs text-slate-400">

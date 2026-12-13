@@ -28,8 +28,11 @@ export async function GET(
       },
     });
 
-    if (!payment) {
-      return NextResponse.json({ error: "Payment not found." }, { status: 404 });
+    if (!payment || !payment.screenshot_url) {
+      return NextResponse.json(
+        { error: "Payment screenshot not found." },
+        { status: 404 }
+      );
     }
 
     const download = request.nextUrl.searchParams.get("download") === "1";

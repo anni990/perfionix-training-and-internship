@@ -14,18 +14,21 @@ export default async function AdminDashboardPage() {
 
   const [
     totalStudents,
-    verifiedPayments,
-    pendingVerification,
+    successfulPaymentsAgg,
+    pendingPaymentsCount,
+    failedPaymentsCount,
     todaysRegistrations,
     recentRows,
     recentPending,
   ] = await Promise.all([
     prisma.student.count(),
     prisma.payment.aggregate({
-      where: { status: "Verified" },
+      where: { status: { in: ["Success", "Verified"] } },
       _sum: { amount: true },
+      _count: { _all: true },
     }),
     prisma.payment.count({ where: { status: "Pending" } }),
+    prisma.payment.count({ where: { status: { in: ["Failed", "Rejected"] } } }),
     prisma.student.count({ where: { created_at: { gte: last24h } } }),
     prisma.student.findMany({
       where: { created_at: { gte: last14Days } },
@@ -34,7 +37,7 @@ export default async function AdminDashboardPage() {
     }),
     prisma.payment.findMany({
       where: { status: "Pending" },
-      orderBy: { uploaded_at: "desc" },
+      orderBy: { created_at: "desc" },
       take: 5,
       include: {
         student: {
@@ -67,7 +70,7 @@ export default async function AdminDashboardPage() {
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-white">Dashboard</h1>
           <p className="text-sm text-slate-400">
-            Track student registrations, verified payments, and pending proof checks.
+            Track student registrations, Cashfree collected revenue, and payment statuses.
           </p>
         </div>
         <div className="flex flex-wrap gap-2.5">
@@ -75,7 +78,7 @@ export default async function AdminDashboardPage() {
             href="/admin/payments"
             className="inline-flex items-center gap-1.5 rounded-xl bg-amber-400 px-4 py-2 text-sm font-semibold text-slate-950 transition hover:bg-amber-300"
           >
-            <span>Verify Payments</span>
+            <span>View Payments</span>
             <ArrowRight className="h-4 w-4" />
           </Link>
           <Link
@@ -89,8 +92,10 @@ export default async function AdminDashboardPage() {
 
       <KpiCards
         totalStudents={totalStudents}
-        totalPaymentsReceived={verifiedPayments._sum.amount ?? 0}
-        pendingPaymentVerification={pendingVerification}
+        totalPaymentsReceived={Number(successfulPaymentsAgg._sum.amount ?? 0)}
+        totalSuccessfulPayments={successfulPaymentsAgg._count._all}
+        pendingPaymentVerification={pendingPaymentsCount}
+        failedPaymentsCount={failedPaymentsCount}
         todaysRegistrations={todaysRegistrations}
       />
 
@@ -105,7 +110,7 @@ export default async function AdminDashboardPage() {
             <div className="flex items-center gap-2">
               <Clock className="h-4 w-4 text-amber-300" />
               <h3 className="text-base font-semibold text-white">
-                Pending Payment Queue
+                Pending Payments
               </h3>
             </div>
             <Link
@@ -118,7 +123,7 @@ export default async function AdminDashboardPage() {
 
           {recentPending.length === 0 ? (
             <p className="py-8 text-center text-sm text-slate-400">
-              All uploaded payment proofs have been reviewed.
+              No pending payments at the moment.
             </p>
           ) : (
             <ul className="divide-y divide-white/10">
@@ -129,15 +134,15 @@ export default async function AdminDashboardPage() {
                       {p.student.student_name}
                     </p>
                     <p className="truncate text-xs text-slate-400">
-                      {p.student.email} · {p.student.college_name}
+                      {p.student.email} · {p.cashfree_order_id || p.student.college_name}
                     </p>
                   </div>
                   <div className="shrink-0 text-right">
                     <p className="text-sm font-semibold text-amber-300">
-                      ₹{p.amount.toLocaleString("en-IN")}
+                      ₹{Number(p.amount).toLocaleString("en-IN")}
                     </p>
                     <p className="text-[11px] text-slate-500">
-                      {new Date(p.uploaded_at).toLocaleDateString()}
+                      {new Date(p.created_at).toLocaleDateString()}
                     </p>
                   </div>
                 </li>

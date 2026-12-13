@@ -14,21 +14,29 @@ export async function GET() {
     const last14Days = new Date(now.getTime() - 13 * 24 * 60 * 60 * 1000);
     last14Days.setHours(0, 0, 0, 0);
 
-    const [totalStudents, verifiedPayments, pendingVerification, todayRegistrations, recentRows] =
-      await Promise.all([
-        prisma.student.count(),
-        prisma.payment.aggregate({
-          where: { status: "Verified" },
-          _sum: { amount: true },
-        }),
-        prisma.payment.count({ where: { status: "Pending" } }),
-        prisma.student.count({ where: { created_at: { gte: last24h } } }),
-        prisma.student.findMany({
-          where: { created_at: { gte: last14Days } },
-          select: { created_at: true },
-          orderBy: { created_at: "asc" },
-        }),
-      ]);
+    const [
+      totalStudents,
+      successfulPaymentsAgg,
+      pendingPaymentsCount,
+      failedPaymentsCount,
+      todayRegistrations,
+      recentRows,
+    ] = await Promise.all([
+      prisma.student.count(),
+      prisma.payment.aggregate({
+        where: { status: { in: ["Success", "Verified"] } },
+        _sum: { amount: true },
+        _count: { _all: true },
+      }),
+      prisma.payment.count({ where: { status: "Pending" } }),
+      prisma.payment.count({ where: { status: { in: ["Failed", "Rejected"] } } }),
+      prisma.student.count({ where: { created_at: { gte: last24h } } }),
+      prisma.student.findMany({
+        where: { created_at: { gte: last14Days } },
+        select: { created_at: true },
+        orderBy: { created_at: "asc" },
+      }),
+    ]);
 
     const dailyMap = new Map<string, number>();
     for (let i = 0; i < 14; i++) {
@@ -49,8 +57,10 @@ export async function GET() {
 
     return NextResponse.json({
       totalStudents,
-      totalPaymentsReceived: verifiedPayments._sum.amount ?? 0,
-      pendingPaymentVerification: pendingVerification,
+      totalPaymentsReceived: Number(successfulPaymentsAgg._sum.amount ?? 0),
+      totalSuccessfulPayments: successfulPaymentsAgg._count._all,
+      pendingPaymentVerification: pendingPaymentsCount,
+      failedPaymentsCount,
       todaysRegistrations: todayRegistrations,
       dailyRegistrations,
     });

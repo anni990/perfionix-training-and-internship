@@ -68,7 +68,10 @@ export async function storePaymentScreenshot(
   return `/api/admin/screenshots/${filename}`;
 }
 
-export async function deletePaymentScreenshot(screenshotUrl: string): Promise<void> {
+export async function deletePaymentScreenshot(
+  screenshotUrl: string | null | undefined
+): Promise<void> {
+  if (!screenshotUrl) return;
   try {
     if (screenshotUrl.startsWith("/api/admin/screenshots/")) {
       const safeName = path.basename(screenshotUrl);

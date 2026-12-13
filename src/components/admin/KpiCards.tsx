@@ -1,21 +1,24 @@
-import { CalendarClock, Clock, IndianRupee, Users } from "lucide-react";
+import { CalendarClock, CheckCircle2, Clock, IndianRupee, Users, XCircle } from "lucide-react";
 
 interface KpiCardsProps {
   totalStudents: number;
   totalPaymentsReceived: number;
+  totalSuccessfulPayments: number;
   pendingPaymentVerification: number;
+  failedPaymentsCount: number;
   todaysRegistrations: number;
 }
 
 export function KpiCards({
   totalStudents,
   totalPaymentsReceived,
+  totalSuccessfulPayments,
   pendingPaymentVerification,
+  failedPaymentsCount,
   todaysRegistrations,
 }: KpiCardsProps) {
   return (
     <div className="space-y-4">
-      {/* Main Top Large Card (PRD 6.2) */}
       <div className="rounded-2xl border border-white/10 bg-gradient-to-br from-[#131722] via-[#0e1118] to-[#0b0d13] p-6 shadow-lg sm:p-8">
         <div className="flex items-center justify-between gap-4">
           <div>
@@ -35,12 +38,11 @@ export function KpiCards({
         </div>
       </div>
 
-      {/* 3 Additional KPIs (PRD 6.2) */}
-      <div className="grid gap-4 sm:grid-cols-3">
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <div className="rounded-2xl border border-white/10 bg-[#0e1118] p-5">
           <div className="flex items-center justify-between">
             <span className="text-sm font-medium text-slate-400">
-              Total Payments Received
+              Total Collected Revenue
             </span>
             <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-emerald-500/10 text-emerald-400">
               <IndianRupee className="h-4 w-4" />
@@ -49,22 +51,44 @@ export function KpiCards({
           <p className="mt-3 text-3xl font-bold tracking-tight text-white">
             ₹{totalPaymentsReceived.toLocaleString("en-IN")}
           </p>
-          <p className="mt-1 text-xs text-slate-500">Verified payments only</p>
+          <p className="mt-1 text-xs text-slate-500">Confirmed &amp; verified payments</p>
         </div>
 
         <div className="rounded-2xl border border-white/10 bg-[#0e1118] p-5">
           <div className="flex items-center justify-between">
             <span className="text-sm font-medium text-slate-400">
-              Pending Payment Verification
+              Successful Payments
             </span>
-            <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-amber-500/10 text-amber-300">
-              <Clock className="h-4 w-4" />
+            <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-emerald-500/10 text-emerald-400">
+              <CheckCircle2 className="h-4 w-4" />
             </span>
           </div>
           <p className="mt-3 text-3xl font-bold tracking-tight text-white">
-            {pendingPaymentVerification.toLocaleString("en-IN")}
+            {totalSuccessfulPayments.toLocaleString("en-IN")}
           </p>
-          <p className="mt-1 text-xs text-slate-500">Waiting for admin approval</p>
+          <p className="mt-1 text-xs text-slate-500">Completed checkouts</p>
+        </div>
+
+        <div className="rounded-2xl border border-white/10 bg-[#0e1118] p-5">
+          <div className="flex items-center justify-between">
+            <span className="text-sm font-medium text-slate-400">
+              Pending &amp; Failed
+            </span>
+            <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-amber-500/10 text-amber-300">
+              {failedPaymentsCount > 0 ? (
+                <XCircle className="h-4 w-4 text-rose-400" />
+              ) : (
+                <Clock className="h-4 w-4" />
+              )}
+            </span>
+          </div>
+          <p className="mt-3 text-3xl font-bold tracking-tight text-white">
+            {pendingPaymentVerification.toLocaleString("en-IN")}{" "}
+            <span className="text-lg font-medium text-slate-400">
+              / {failedPaymentsCount.toLocaleString("en-IN")}
+            </span>
+          </p>
+          <p className="mt-1 text-xs text-slate-500">Pending / Failed attempts</p>
         </div>
 
         <div className="rounded-2xl border border-white/10 bg-[#0e1118] p-5">

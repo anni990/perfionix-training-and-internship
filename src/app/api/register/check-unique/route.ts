@@ -1,8 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
+import { prisma } from "@/lib/prisma";
 import {
   findStudentDuplicates,
   normalizeUniqueStudentValues,
 } from "@/lib/student-uniqueness";
+import { normalizeEmail, normalizeMobile } from "@/lib/validation";
 
 export async function POST(request: NextRequest) {
   try {
@@ -17,10 +19,49 @@ export async function POST(request: NextRequest) {
         typeof body?.github_url === "string" ? body.github_url : undefined,
     });
 
+    // If both email and mobile are provided on submit, allow resuming an unconfirmed registration
+    if (values.email && values.mobile) {
+      const orClauses = [
+        { mobile: values.mobile },
+        { email: values.email },
+        ...(values.linkedin_url ? [{ linkedin_url: values.linkedin_url }] : []),
+        ...(values.github_url ? [{ github_url: values.github_url }] : []),
+      ];
+
+      const matches = await prisma.student.findMany({
+        where: { OR: orClauses },
+        include: {
+          payments: {
+            where: {
+              is_test_payment: false,
+              status: { in: ["Success", "Verified"] },
+            },
+            select: { id: true },
+            take: 1,
+          },
+        },
+      });
+
+      if (
+        matches.length === 1 &&
+        matches[0].registration_status !== "Confirmed" &&
+        matches[0].payments.length === 0 &&
+        normalizeEmail(matches[0].email) === values.email &&
+        normalizeMobile(matches[0].mobile) === values.mobile
+      ) {
+        return NextResponse.json({
+          ok: true,
+          resumable: true,
+          duplicates: {},
+        });
+      }
+    }
+
     const duplicates = await findStudentDuplicates(values);
 
     return NextResponse.json({
       ok: Object.keys(duplicates).length === 0,
+      resumable: false,
       duplicates,
     });
   } catch (error) {

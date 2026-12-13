@@ -1,15 +1,17 @@
 "use client";
 
-import Image from "next/image";
 import { useMemo, useRef, useState } from "react";
+import { load } from "@cashfreepayments/cashfree-js";
 import {
   AlertCircle,
-  CheckCircle2,
+  CreditCard,
   FileText,
+  Info,
   Loader2,
+  Lock,
   RefreshCw,
+  ShieldCheck,
   Trash2,
-  UploadCloud,
 } from "lucide-react";
 import {
   BRANCH_OPTIONS,
@@ -18,10 +20,8 @@ import {
 } from "@/config/program";
 import {
   MISSING_RESUME_ERROR,
-  MISSING_SCREENSHOT_ERROR,
   validateRegistrationFields,
   validateResumeMeta,
-  validateScreenshotMeta,
   type RegistrationPayload,
   type ValidationErrors,
 } from "@/lib/validation";
@@ -62,16 +62,12 @@ export function RegistrationForm() {
   const [resumeFile, setResumeFile] = useState<File | null>(null);
   const [resumeError, setResumeError] = useState<string | null>(null);
 
-  const [screenshotFile, setScreenshotFile] = useState<File | null>(null);
-  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
-  const [screenshotError, setScreenshotError] = useState<string | null>(null);
-
+  const [resumeNotice, setResumeNotice] = useState<string | null>(null);
   const [serverError, setServerError] = useState<string | null>(null);
-  const [successMessage, setSuccessMessage] = useState<string | null>(null);
+  const [submitStage, setSubmitStage] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   const resumeInputRef = useRef<HTMLInputElement>(null);
-  const fileInputRef = useRef<HTMLInputElement>(null);
   const latestCheckedValueRef = useRef<Partial<Record<UniqueFieldKey, string>>>({});
 
   const fieldErrors: ValidationErrors = useMemo(
@@ -120,7 +116,6 @@ export function RegistrationForm() {
         duplicates?: Partial<Record<UniqueFieldKey, string>>;
       };
 
-      // Ignore stale responses if the user changed the input since firing the check
       if (latestCheckedValueRef.current[key] !== rawValue) {
         return;
       }
@@ -145,6 +140,7 @@ export function RegistrationForm() {
   ) => {
     setForm((prev) => ({ ...prev, [key]: value }));
     setServerError(null);
+    setResumeNotice(null);
     if (
       key === "mobile" ||
       key === "email" ||
@@ -227,54 +223,12 @@ export function RegistrationForm() {
     }
   };
 
-  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    setServerError(null);
-    const file = e.target.files?.[0] ?? null;
-
-    if (!file) {
-      return;
-    }
-
-    const error = validateScreenshotMeta(file);
-    if (error) {
-      setScreenshotError(error);
-      setScreenshotFile(null);
-      if (previewUrl) {
-        URL.revokeObjectURL(previewUrl);
-        setPreviewUrl(null);
-      }
-      if (fileInputRef.current) {
-        fileInputRef.current.value = "";
-      }
-      return;
-    }
-
-    if (previewUrl) {
-      URL.revokeObjectURL(previewUrl);
-    }
-    setScreenshotError(null);
-    setScreenshotFile(file);
-    setPreviewUrl(URL.createObjectURL(file));
-  };
-
-  const handleRemoveScreenshot = () => {
-    if (previewUrl) {
-      URL.revokeObjectURL(previewUrl);
-    }
-    setScreenshotFile(null);
-    setPreviewUrl(null);
-    setScreenshotError(MISSING_SCREENSHOT_ERROR);
-    if (fileInputRef.current) {
-      fileInputRef.current.value = "";
-    }
-  };
-
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (isSubmitting) return;
     setServerError(null);
+    setResumeNotice(null);
 
-    // Mark all fields touched
     setTouched({
       student_name: true,
       college_name: true,
@@ -288,24 +242,21 @@ export function RegistrationForm() {
 
     const currentFieldErrors = validateRegistrationFields(form);
     const resumeErr = validateResumeMeta(resumeFile);
-    const screenshotErr = validateScreenshotMeta(screenshotFile);
 
     if (resumeErr) setResumeError(resumeErr);
-    if (screenshotErr) setScreenshotError(screenshotErr);
 
     if (
       Object.keys(currentFieldErrors).length > 0 ||
       resumeErr ||
-      screenshotErr ||
-      !resumeFile ||
-      !screenshotFile
+      !resumeFile
     ) {
       return;
     }
 
     setIsSubmitting(true);
+    setSubmitStage("Validating registration details...");
+
     try {
-      // Check uniqueness on submit before uploading files
       const uniqueRes = await fetch("/api/register/check-unique", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -320,9 +271,18 @@ export function RegistrationForm() {
       if (uniqueRes.ok) {
         const uniqueData = (await uniqueRes.json()) as {
           ok?: boolean;
+          resumable?: boolean;
           duplicates?: Partial<Record<UniqueFieldKey, string>>;
         };
-        if (uniqueData.duplicates && Object.keys(uniqueData.duplicates).length > 0) {
+        if (uniqueData.resumable) {
+          setDuplicateErrors({});
+          setResumeNotice(
+            "Found an existing registration with pending payment. Resuming your checkout..."
+          );
+        } else if (
+          uniqueData.duplicates &&
+          Object.keys(uniqueData.duplicates).length > 0
+        ) {
           setDuplicateErrors(uniqueData.duplicates);
           setServerError(
             Object.values(uniqueData.duplicates)[0] ||
@@ -332,6 +292,7 @@ export function RegistrationForm() {
         }
       }
 
+      setSubmitStage("Saving registration & uploading resume...");
       const data = new FormData();
       data.append("student_name", form.student_name.trim());
       data.append("college_name", form.college_name.trim());
@@ -342,102 +303,120 @@ export function RegistrationForm() {
       data.append("github_url", form.github_url.trim());
       data.append("technical_skills", JSON.stringify(form.technical_skills));
       data.append("resume", resumeFile);
-      data.append("screenshot", screenshotFile);
 
-      const res = await fetch("/api/register", {
+      const regRes = await fetch("/api/register", {
         method: "POST",
         body: data,
       });
 
-      const rawText = await res.text();
-      let body: {
+      const rawText = await regRes.text();
+      let regBody: {
         error?: string;
-        message?: string;
+        studentId?: string;
+        id?: string;
         fieldErrors?: ValidationErrors;
       } = {};
       try {
-        body = rawText ? JSON.parse(rawText) : {};
+        regBody = rawText ? JSON.parse(rawText) : {};
       } catch {
-        body = {};
+        regBody = {};
       }
 
-      if (!res.ok) {
-        if (res.status === 413) {
+      if (!regRes.ok) {
+        if (regRes.status === 413) {
           setServerError(
-            "Uploaded files exceed the server payload limit. Please use smaller files and try again."
+            "Uploaded resume exceeds the server payload limit. Please use a file under 5 MB."
           );
           return;
         }
 
-        if (body.fieldErrors) {
+        if (regBody.fieldErrors) {
           const nextDups: Partial<Record<UniqueFieldKey, string>> = {};
-          if (body.fieldErrors.mobile) nextDups.mobile = body.fieldErrors.mobile;
-          if (body.fieldErrors.email) nextDups.email = body.fieldErrors.email;
-          if (body.fieldErrors.linkedin_url) {
-            nextDups.linkedin_url = body.fieldErrors.linkedin_url;
+          if (regBody.fieldErrors.mobile) nextDups.mobile = regBody.fieldErrors.mobile;
+          if (regBody.fieldErrors.email) nextDups.email = regBody.fieldErrors.email;
+          if (regBody.fieldErrors.linkedin_url) {
+            nextDups.linkedin_url = regBody.fieldErrors.linkedin_url;
           }
-          if (body.fieldErrors.github_url) {
-            nextDups.github_url = body.fieldErrors.github_url;
+          if (regBody.fieldErrors.github_url) {
+            nextDups.github_url = regBody.fieldErrors.github_url;
           }
           if (Object.keys(nextDups).length > 0) {
             setDuplicateErrors((prev) => ({ ...prev, ...nextDups }));
           }
-          if (body.fieldErrors.resume) {
-            setResumeError(body.fieldErrors.resume);
-          }
-          if (body.fieldErrors.screenshot) {
-            setScreenshotError(body.fieldErrors.screenshot);
+          if (regBody.fieldErrors.resume) {
+            setResumeError(regBody.fieldErrors.resume);
           }
         }
 
         setServerError(
-          body.error || "Unable to submit registration. Please check your details."
+          regBody.error ||
+            "Unable to save registration. Please check your details."
         );
         return;
       }
 
-      setSuccessMessage(
-        body.message ||
-          "Registration and resume uploaded successfully. Your payment will be verified shortly."
-      );
-      setForm(INITIAL_FORM);
-      setBranchSelection("");
-      setCustomBranch("");
-      setTouched({});
-      setDuplicateErrors({});
-      latestCheckedValueRef.current = {};
-      setResumeFile(null);
-      setResumeError(null);
-      if (resumeInputRef.current) resumeInputRef.current.value = "";
-      if (previewUrl) URL.revokeObjectURL(previewUrl);
-      setPreviewUrl(null);
-      setScreenshotFile(null);
-      setScreenshotError(null);
-      if (fileInputRef.current) fileInputRef.current.value = "";
+      const studentId = regBody.studentId || regBody.id;
+      if (!studentId) {
+        setServerError("Registration saved, but student reference was missing.");
+        return;
+      }
+
+      setSubmitStage("Creating Cashfree payment session...");
+      const orderRes = await fetch("/api/payment/create-order", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ studentId }),
+      });
+
+      const orderBody = (await orderRes.json().catch(() => ({}))) as {
+        orderId?: string;
+        paymentSessionId?: string;
+        error?: string;
+      };
+
+      if (!orderRes.ok || !orderBody.paymentSessionId || !orderBody.orderId) {
+        setServerError(
+          orderBody.error ||
+            "Your registration was saved, but payment could not be initialized. Please click Proceed to Payment to retry."
+        );
+        return;
+      }
+
+      setSubmitStage("Redirecting to Cashfree Checkout...");
+      const cashfreeMode =
+        process.env.NEXT_PUBLIC_CASHFREE_MODE === "production"
+          ? "production"
+          : "sandbox";
+
+      const cashfree = await load({ mode: cashfreeMode });
+      if (!cashfree) {
+        setServerError(
+          "Unable to load Cashfree Checkout SDK. Please refresh and try again."
+        );
+        return;
+      }
+
+      const checkoutResult = await cashfree.checkout({
+        paymentSessionId: orderBody.paymentSessionId,
+        redirectTarget: "_self",
+      });
+
+      if (checkoutResult?.error) {
+        // Verify with backend before displaying failure
+        window.location.href = `/payment/result?order_id=${encodeURIComponent(
+          orderBody.orderId
+        )}`;
+        return;
+      }
     } catch {
-      setServerError("Network error while submitting registration. Please try again.");
+      setServerError(
+        "Network error while initiating payment. Please try again."
+      );
     } finally {
       setIsSubmitting(false);
+      setSubmitStage(null);
     }
   };
-
-  if (successMessage) {
-    return (
-      <div className="rounded-3xl border border-emerald-400/35 bg-emerald-950/30 p-8 text-center shadow-xl">
-        <CheckCircle2 className="mx-auto h-14 w-14 text-emerald-400" />
-        <h2 className="mt-4 text-2xl font-bold text-white">
-          Registration Submitted
-        </h2>
-        <p className="mx-auto mt-2 max-w-md text-base text-emerald-200">
-          {successMessage}
-        </p>
-        <p className="mt-4 text-xs text-slate-400">
-          For any queries, contact {PROGRAM_CONFIG.contact.phone} or{" "}
-          {PROGRAM_CONFIG.contact.email}.
-        </p>
-      </div>
-    );
-  }
 
   const nameError = getFieldError("student_name");
   const collegeError = getFieldError("college_name");
@@ -447,6 +426,14 @@ export function RegistrationForm() {
   const linkedinError = getFieldError("linkedin_url");
   const githubError = getFieldError("github_url");
   const skillsError = getFieldError("technical_skills");
+
+  const isLiveTestMode =
+    process.env.NEXT_PUBLIC_LIVE_PAYMENT_TEST_MODE === "true";
+  const cashfreeModeLabel = isLiveTestMode
+    ? "Live Payment Testing"
+    : process.env.NEXT_PUBLIC_CASHFREE_MODE === "production"
+      ? "Live Checkout"
+      : "Sandbox Mode";
 
   return (
     <form onSubmit={handleSubmit} noValidate className="space-y-8">
@@ -761,96 +748,100 @@ export function RegistrationForm() {
           </div>
         </div>
 
-        {/* Right: Payment QR + Mandatory Screenshot Upload */}
+        {/* Right: Payment Summary & Cashfree Hosted Checkout Trigger */}
         <div className="space-y-6 lg:col-span-5">
-          {/* 10. Payment QR Image */}
-          <div className="rounded-3xl border border-slate-800 bg-[#0b1120]/95 p-6 text-center">
-            <h2 className="text-lg font-bold text-white">10. Scan &amp; Pay Program Fee</h2>
-            <p className="mt-1 text-2xl font-bold text-amber-300">
-              {PROGRAM_CONFIG.feeDisplay}
-            </p>
-            <div className="mx-auto mt-4 flex max-w-[260px] items-center justify-center overflow-hidden rounded-2xl border border-white/15 bg-black p-1.5 shadow-lg">
-              <Image
-                src={PROGRAM_CONFIG.paymentQrUrl}
-                alt="Organizer Payment QR Code"
-                width={260}
-                height={480}
-                className="h-auto w-full rounded-xl object-contain"
-                unoptimized
-              />
-            </div>
-            <p className="mt-3 text-xs leading-relaxed text-slate-400">
-              Scan this UPI QR code using any UPI app, complete the payment, and upload the payment success screenshot below.
-            </p>
-          </div>
-
-          {/* 11. Upload Payment Success Screenshot */}
-          <div className="rounded-3xl border border-slate-800 bg-[#0b1120]/95 p-6">
-            <h2 className="text-lg font-bold text-white">
-              11. Upload Payment Success Screenshot{" "}
-              <span className="text-rose-400">*</span>
-            </h2>
-            <p className="mt-1 text-xs text-slate-400">
-              Mandatory · JPG, JPEG, or PNG · Maximum 4 MB
-            </p>
-
-            {!previewUrl ? (
-              <label
-                htmlFor="screenshot"
-                className={`mt-4 flex cursor-pointer flex-col items-center justify-center rounded-2xl border-2 border-dashed bg-slate-950/70 px-4 py-8 text-center transition ${
-                  screenshotError
-                    ? "border-rose-500/80 hover:border-rose-400"
-                    : "border-slate-700 hover:border-cyan-400/60"
-                }`}
-              >
-                <UploadCloud className="h-9 w-9 text-cyan-400" />
-                <span className="mt-2 text-sm font-medium text-slate-200">
-                  Click to choose screenshot
-                </span>
-                <span className="mt-1 text-xs text-slate-500">
-                  PNG, JPG, JPEG up to 4 MB
-                </span>
-                <input
-                  ref={fileInputRef}
-                  id="screenshot"
-                  name="screenshot"
-                  type="file"
-                  accept=".jpg,.jpeg,.png,image/jpeg,image/png"
-                  onChange={handleFileChange}
-                  className="sr-only"
-                />
-              </label>
-            ) : (
-              <div className="mt-4 space-y-3">
-                <div className="relative overflow-hidden rounded-2xl border border-cyan-400/35 bg-slate-950 p-2">
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img
-                    src={previewUrl}
-                    alt="Uploaded payment screenshot preview"
-                    className="mx-auto max-h-60 w-auto rounded-xl object-contain"
-                  />
+          <div className="rounded-3xl border border-slate-800 bg-[#0b1120]/95 p-6 sm:p-7">
+            <div className="flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-amber-300/30 bg-amber-300/10 text-amber-300">
+                  <CreditCard className="h-5 w-5" />
                 </div>
-                <div className="flex items-center justify-between gap-2 text-xs text-slate-300">
-                  <span className="truncate">{screenshotFile?.name}</span>
-                  <button
-                    type="button"
-                    onClick={handleRemoveScreenshot}
-                    className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-rose-500/40 bg-rose-500/10 px-3 py-1.5 font-medium text-rose-300 hover:bg-rose-500/20"
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                    <span>Remove / Re-upload</span>
-                  </button>
+                <div>
+                  <h2 className="text-lg font-bold text-white">Payment Summary</h2>
+                  <p className="text-xs text-slate-400">
+                    Cashfree Secure Checkout · {cashfreeModeLabel}
+                  </p>
                 </div>
               </div>
-            )}
+            </div>
 
-            {screenshotError ? (
-              <p role="alert" className="mt-3 flex items-center gap-1.5 text-xs text-rose-400">
-                <AlertCircle className="h-4 w-4 shrink-0" />
-                <span>{screenshotError}</span>
-              </p>
+            <div className="mt-6 space-y-3.5 rounded-2xl border border-white/10 bg-slate-950/75 p-4 text-sm">
+              <div className="flex items-start justify-between gap-4">
+                <span className="text-slate-400">Program</span>
+                <span className="text-right font-medium text-white">
+                  {PROGRAM_CONFIG.title}
+                </span>
+              </div>
+              <div className="flex items-center justify-between gap-4">
+                <span className="text-slate-400">Duration</span>
+                <span className="font-medium text-slate-200">
+                  {PROGRAM_CONFIG.duration}
+                </span>
+              </div>
+              <div className="flex items-center justify-between gap-4">
+                <span className="text-slate-400">Mode</span>
+                <span className="font-medium text-slate-200">
+                  {PROGRAM_CONFIG.mode}
+                </span>
+              </div>
+              <div className="flex items-center justify-between gap-4">
+                <span className="text-slate-400">Currency</span>
+                <span className="font-medium text-slate-200">INR</span>
+              </div>
+
+              <div className="border-t border-white/10 pt-3.5">
+                <div className="flex items-center justify-between gap-4">
+                  <span className="font-semibold text-slate-200">Total Payable</span>
+                  <span className="text-2xl font-bold text-amber-300">
+                    {PROGRAM_CONFIG.feeDisplay}
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            {isLiveTestMode ? (
+              <div
+                role="note"
+                className="mt-4 rounded-2xl border border-amber-400/35 bg-amber-950/30 p-3.5 text-xs leading-relaxed text-amber-100"
+              >
+                <p className="font-semibold text-amber-300">
+                  Temporary Live Payment Testing Active
+                </p>
+                <p className="mt-1 text-amber-100/90">
+                  Only <strong>₹1</strong> will be charged at Cashfree checkout instead of
+                  the regular {PROGRAM_CONFIG.feeDisplay} program fee. Restricted to
+                  authorized testers; ₹1 test payments do not confirm regular paid
+                  student registrations.
+                </p>
+              </div>
             ) : null}
+
+            <div className="mt-5 space-y-2.5 rounded-2xl border border-cyan-400/20 bg-cyan-950/20 p-4 text-xs text-slate-300">
+              <div className="flex items-center gap-2 font-semibold text-cyan-200">
+                <ShieldCheck className="h-4 w-4 shrink-0 text-cyan-300" />
+                <span>Supported Payment Methods</span>
+              </div>
+              <p className="leading-relaxed text-slate-400">
+                Pay securely via UPI (GPay, PhonePe, Paytm, BHIM), Debit Cards, Credit Cards, or NetBanking via Cashfree Hosted Checkout.
+              </p>
+              <div className="flex items-center gap-1.5 pt-1 text-[11px] text-slate-400">
+                <Lock className="h-3.5 w-3.5 text-emerald-400" />
+                <span>
+                  Your registration will be confirmed automatically once Cashfree verifies payment.
+                </span>
+              </div>
+            </div>
           </div>
+
+          {resumeNotice ? (
+            <div
+              role="status"
+              className="flex items-start gap-2 rounded-2xl border border-cyan-400/40 bg-cyan-950/35 p-4 text-sm text-cyan-200"
+            >
+              <Info className="mt-0.5 h-4 w-4 shrink-0 text-cyan-300" />
+              <span>{resumeNotice}</span>
+            </div>
+          ) : null}
 
           {serverError ? (
             <div
@@ -870,10 +861,10 @@ export function RegistrationForm() {
             {isSubmitting ? (
               <>
                 <Loader2 className="h-5 w-5 animate-spin" />
-                <span>Submitting Registration...</span>
+                <span>{submitStage || "Processing Payment..."}</span>
               </>
             ) : (
-              <span>Submit Registration</span>
+              <span>Proceed to Payment</span>
             )}
           </button>
         </div>

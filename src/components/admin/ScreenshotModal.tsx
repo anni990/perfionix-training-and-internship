@@ -6,9 +6,17 @@ import { Check, Download, RotateCcw, Trash2, X, ZoomIn, ZoomOut } from "lucide-r
 export interface PaymentRecordForModal {
   id: string;
   amount: number;
-  screenshot_url: string;
-  status: "Pending" | "Verified" | "Rejected";
+  currency?: string;
+  cashfree_order_id?: string | null;
+  cashfree_payment_id?: string | null;
+  payment_method?: string | null;
+  failure_reason?: string | null;
+  screenshot_url: string | null;
+  status: "Pending" | "Success" | "Failed" | "Verified" | "Rejected";
+  is_test_payment?: boolean;
   reject_reason: string | null;
+  created_at?: string;
+  completed_at?: string | null;
   uploaded_at: string;
   student: {
     id: string;
@@ -17,6 +25,7 @@ export interface PaymentRecordForModal {
     mobile: string;
     college_name: string;
     branch: string;
+    registration_status?: "Pending" | "Confirmed" | "Failed";
   };
 }
 
@@ -116,13 +125,19 @@ export function ScreenshotModal({
         {/* Image Viewport */}
         <div className="flex-1 overflow-auto bg-[#07080d] p-6">
           <div className="flex min-h-[320px] items-center justify-center">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img
-              src={payment.screenshot_url}
-              alt={`Payment screenshot for ${payment.student.student_name}`}
-              style={{ transform: `scale(${zoom})`, transformOrigin: "center center" }}
-              className="max-h-[65vh] w-auto rounded-lg object-contain transition-transform duration-150"
-            />
+            {payment.screenshot_url ? (
+              /* eslint-disable-next-line @next/next/no-img-element */
+              <img
+                src={payment.screenshot_url}
+                alt={`Payment screenshot for ${payment.student.student_name}`}
+                style={{ transform: `scale(${zoom})`, transformOrigin: "center center" }}
+                className="max-h-[65vh] w-auto rounded-lg object-contain transition-transform duration-150"
+              />
+            ) : (
+              <p className="text-sm text-slate-400">
+                No manual screenshot attached (Cashfree Gateway transaction).
+              </p>
+            )}
           </div>
         </div>
 

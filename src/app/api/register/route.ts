@@ -1,11 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
-import { PROGRAM_FEE_INR } from "@/config/program";
-import {
-  deletePaymentScreenshot,
-  deleteResume,
-  storePaymentScreenshot,
-  storeResume,
-} from "@/lib/cloudinary";
+import { deleteResume, storeResume } from "@/lib/cloudinary";
+import { getEffectiveCheckoutAmount } from "@/lib/cashfree";
+import { attachCheckoutSessionCookie } from "@/lib/checkout-session";
 import { prisma } from "@/lib/prisma";
 import {
   findStudentDuplicates,
@@ -13,20 +9,17 @@ import {
   normalizeUniqueStudentValues,
 } from "@/lib/student-uniqueness";
 import {
-  detectImageSignature,
   detectResumeSignature,
+  DUPLICATE_FIELD_ERRORS,
   INVALID_RESUME_FORMAT_ERROR,
   MISSING_RESUME_ERROR,
-  MISSING_SCREENSHOT_ERROR,
   normalizeEmail,
   normalizeMobile,
   validateRegistrationFields,
   validateResumeMeta,
-  validateScreenshotMeta,
 } from "@/lib/validation";
 
 export async function POST(request: NextRequest) {
-  let uploadedScreenshotUrl: string | null = null;
   let uploadedResumeUrl: string | null = null;
 
   try {
@@ -63,7 +56,6 @@ export async function POST(request: NextRequest) {
 
     const fieldErrors = validateRegistrationFields(payload);
 
-    // Validate resume metadata alongside fields so callers get complete fieldErrors
     const resumeEntry = formData.get("resume");
     let resumeFile: File | null = null;
     if (!resumeEntry || !(resumeEntry instanceof File) || resumeEntry.size === 0) {
@@ -81,29 +73,7 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    // Validate payment screenshot metadata
-    const screenshotEntry = formData.get("screenshot");
-    let screenshotFile: File | null = null;
-    if (
-      !screenshotEntry ||
-      !(screenshotEntry instanceof File) ||
-      screenshotEntry.size === 0
-    ) {
-      fieldErrors.screenshot = MISSING_SCREENSHOT_ERROR;
-    } else {
-      const metaError = validateScreenshotMeta({
-        size: screenshotEntry.size,
-        type: screenshotEntry.type,
-        name: screenshotEntry.name,
-      });
-      if (metaError) {
-        fieldErrors.screenshot = metaError;
-      } else {
-        screenshotFile = screenshotEntry;
-      }
-    }
-
-    if (Object.keys(fieldErrors).length > 0 || !resumeFile || !screenshotFile) {
+    if (Object.keys(fieldErrors).length > 0 || !resumeFile) {
       const firstError =
         Object.values(fieldErrors)[0] || "Invalid registration fields.";
       return NextResponse.json(
@@ -112,7 +82,6 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Validate resume binary signature
     const resumeBuffer = Buffer.from(await resumeFile.arrayBuffer());
     const detectedResume = detectResumeSignature(resumeBuffer, resumeFile.name);
     if (!detectedResume) {
@@ -125,48 +94,73 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Validate screenshot binary signature
-    const screenshotBuffer = Buffer.from(await screenshotFile.arrayBuffer());
-    const detectedImageMime = detectImageSignature(screenshotBuffer);
-    if (!detectedImageMime) {
-      return NextResponse.json(
-        {
-          error: "Uploaded file is not a valid JPG, JPEG, or PNG image.",
-          fieldErrors: {
-            screenshot: "Uploaded file is not a valid JPG, JPEG, or PNG image.",
-          },
-        },
-        { status: 400 }
-      );
-    }
-
-    // Normalize unique fields & reject duplicates across mobile, email, linkedin_url, github_url
     const normalizedUnique = normalizeUniqueStudentValues(payload);
-    const duplicates = await findStudentDuplicates(normalizedUnique);
 
-    if (Object.keys(duplicates).length > 0) {
-      const firstDup = Object.values(duplicates)[0]!;
+    // Inspect all existing records matching any of the 4 unique fields
+    const orClauses = [
+      normalizedUnique.mobile ? { mobile: normalizedUnique.mobile } : null,
+      normalizedUnique.email ? { email: normalizedUnique.email } : null,
+      normalizedUnique.linkedin_url
+        ? { linkedin_url: normalizedUnique.linkedin_url }
+        : null,
+      normalizedUnique.github_url
+        ? { github_url: normalizedUnique.github_url }
+        : null,
+    ].filter((c): c is NonNullable<typeof c> => c !== null);
+
+    const matchedStudents =
+      orClauses.length > 0
+        ? await prisma.student.findMany({
+            where: { OR: orClauses },
+            include: {
+              payments: {
+                where: {
+                  is_test_payment: false,
+                  status: { in: ["Success", "Verified"] },
+                },
+                select: { id: true },
+                take: 1,
+              },
+            },
+          })
+        : [];
+
+    // Check if the user is resuming an existing pending/failed registration
+    const canResumeExisting =
+      matchedStudents.length === 1 &&
+      matchedStudents[0].registration_status !== "Confirmed" &&
+      matchedStudents[0].payments.length === 0 &&
+      normalizeEmail(matchedStudents[0].email) === normalizedUnique.email &&
+      normalizeMobile(matchedStudents[0].mobile) === normalizedUnique.mobile;
+
+    if (matchedStudents.length > 0 && !canResumeExisting) {
+      const duplicates = await findStudentDuplicates(normalizedUnique);
+      const safeDuplicates =
+        Object.keys(duplicates).length > 0
+          ? duplicates
+          : { email: DUPLICATE_FIELD_ERRORS.email };
       return NextResponse.json(
-        { error: firstDup, fieldErrors: duplicates },
+        { error: Object.values(safeDuplicates)[0], fieldErrors: safeDuplicates },
         { status: 409 }
       );
     }
 
-    // Upload files to persistent storage (Cloudinary or private local storage fallback)
-    const [screenshotUrl, storedResume] = await Promise.all([
-      storePaymentScreenshot(screenshotBuffer, detectedImageMime),
-      storeResume(resumeBuffer, {
-        mimeType: detectedResume.mimeType,
-        ext: detectedResume.ext,
-        originalName: resumeFile.name,
-      }),
-    ]);
-
-    uploadedScreenshotUrl = screenshotUrl;
+    const storedResume = await storeResume(resumeBuffer, {
+      mimeType: detectedResume.mimeType,
+      ext: detectedResume.ext,
+      originalName: resumeFile.name,
+    });
     uploadedResumeUrl = storedResume.url;
 
-    const created = await prisma.$transaction(async (tx) => {
-      const student = await tx.student.create({
+    const effectiveCheckout = getEffectiveCheckoutAmount();
+    const feeInr = effectiveCheckout.amount;
+
+    if (canResumeExisting) {
+      const existingStudent = matchedStudents[0];
+      const previousResumeUrl = existingStudent.resume_url;
+
+      const updated = await prisma.student.update({
+        where: { id: existingStudent.id },
         data: {
           student_name: payload.student_name,
           college_name: payload.college_name,
@@ -178,37 +172,64 @@ export async function POST(request: NextRequest) {
           technical_skills: payload.technical_skills,
           resume_url: storedResume.url,
           resume_filename: storedResume.filename,
+          registration_status: "Pending",
         },
       });
 
-      await tx.payment.create({
-        data: {
-          student_id: student.id,
-          amount: PROGRAM_FEE_INR,
-          screenshot_url: screenshotUrl,
-          status: "Pending",
-        },
-      });
+      if (previousResumeUrl && previousResumeUrl !== storedResume.url) {
+        await deleteResume(previousResumeUrl);
+      }
 
-      return student;
+      const response = NextResponse.json(
+        {
+          id: updated.id,
+          studentId: updated.id,
+          resumed: true,
+          registrationStatus: updated.registration_status,
+          feeInr,
+          message:
+            "Registration details saved. Proceed to payment to complete your enrollment.",
+        },
+        { status: 200 }
+      );
+      await attachCheckoutSessionCookie(response, request, updated.id);
+      return response;
+    }
+
+    const created = await prisma.student.create({
+      data: {
+        student_name: payload.student_name,
+        college_name: payload.college_name,
+        branch: payload.branch,
+        mobile: normalizedUnique.mobile!,
+        email: normalizedUnique.email!,
+        linkedin_url: normalizedUnique.linkedin_url,
+        github_url: normalizedUnique.github_url,
+        technical_skills: payload.technical_skills,
+        resume_url: storedResume.url,
+        resume_filename: storedResume.filename,
+        registration_status: "Pending",
+      },
     });
 
-    return NextResponse.json(
+    const response = NextResponse.json(
       {
         id: created.id,
+        studentId: created.id,
+        resumed: false,
+        registrationStatus: created.registration_status,
+        feeInr,
         message:
-          "Registration and resume uploaded successfully. Your payment will be verified shortly.",
+          "Registration saved with pending payment status. Proceed to payment to confirm.",
       },
       { status: 201 }
     );
+    await attachCheckoutSessionCookie(response, request, created.id);
+    return response;
   } catch (error) {
-    // Clean up any uploaded files if DB write failed
-    await Promise.all([
-      uploadedScreenshotUrl
-        ? deletePaymentScreenshot(uploadedScreenshotUrl)
-        : Promise.resolve(),
-      uploadedResumeUrl ? deleteResume(uploadedResumeUrl) : Promise.resolve(),
-    ]);
+    if (uploadedResumeUrl) {
+      await deleteResume(uploadedResumeUrl);
+    }
 
     const uniqueErrors = mapPrismaUniqueError(error);
     if (uniqueErrors) {

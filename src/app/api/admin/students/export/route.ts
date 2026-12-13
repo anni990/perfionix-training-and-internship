@@ -30,7 +30,11 @@ export async function GET(request: NextRequest) {
   }
   if (college) where.college_name = { contains: college, mode: "insensitive" };
   if (branch) where.branch = branch;
-  if (status && ["Pending", "Verified", "Rejected"].includes(status)) {
+  if (status === ("Success" as PaymentStatus)) {
+    where.payments = { some: { status: { in: ["Success", "Verified"] } } };
+  } else if (status === ("Failed" as PaymentStatus)) {
+    where.payments = { some: { status: { in: ["Failed", "Rejected"] } } };
+  } else if (status && ["Pending", "Verified", "Rejected"].includes(status)) {
     where.payments = { some: { status } };
   }
 
@@ -38,9 +42,14 @@ export async function GET(request: NextRequest) {
     where,
     include: {
       payments: {
-        orderBy: { uploaded_at: "desc" },
+        orderBy: { created_at: "desc" },
         take: 1,
-        select: { status: true, amount: true },
+        select: {
+          status: true,
+          amount: true,
+          cashfree_order_id: true,
+          cashfree_payment_id: true,
+        },
       },
     },
     orderBy: { created_at: "desc" },
@@ -58,6 +67,8 @@ export async function GET(request: NextRequest) {
     "Resume File",
     "Resume URL",
     "Payment Status",
+    "Order ID",
+    "Transaction ID",
     "Amount (INR)",
     "Registration Date & Time",
   ];
@@ -76,7 +87,9 @@ export async function GET(request: NextRequest) {
       s.resume_filename ?? "",
       s.resume_url ?? "",
       latestPayment?.status ?? "Pending",
-      String(latestPayment?.amount ?? 0),
+      latestPayment?.cashfree_order_id ?? "",
+      latestPayment?.cashfree_payment_id ?? "",
+      String(Number(latestPayment?.amount ?? 0)),
       s.created_at.toISOString(),
     ]
       .map(escapeCsvCell)

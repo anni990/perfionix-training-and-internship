@@ -8,43 +8,62 @@ datasource db {
   directUrl = env("DATABASE_URL_UNPOOLED")
 }
 
+enum RegistrationStatus {
+  Pending
+  Confirmed
+  Failed
+}
+
 enum PaymentStatus {
   Pending
+  Success
+  Failed
   Verified
   Rejected
 }
 
 model Student {
-  id               String   @id @default(cuid())
-  student_name     String
-  college_name     String
-  branch           String
-  mobile           String   @unique
-  email            String   @unique
-  linkedin_url     String?  @unique
-  github_url       String?  @unique
-  technical_skills String[]
-  resume_url       String?
-  resume_filename  String?
-  created_at       DateTime @default(now())
+  id                  String             @id @default(cuid())
+  student_name        String
+  college_name        String
+  branch              String
+  mobile              String             @unique
+  email               String             @unique
+  linkedin_url        String?            @unique
+  github_url          String?            @unique
+  technical_skills    String[]
+  resume_url          String?
+  resume_filename     String?
+  registration_status RegistrationStatus @default(Pending)
+  created_at          DateTime           @default(now())
 
-  payments         Payment[]
+  payments            Payment[]
 }
 
 model Payment {
-  id             String        @id @default(cuid())
-  student_id     String
-  amount         Int
-  screenshot_url String
-  status         PaymentStatus @default(Pending)
-  reject_reason  String?
-  uploaded_at    DateTime      @default(now())
-  verified_at    DateTime?
+  id                  String        @id @default(cuid())
+  student_id          String
+  cashfree_order_id   String?       @unique
+  cashfree_payment_id String?       @unique
+  payment_session_id  String?
+  amount              Decimal       @db.Decimal(10, 2)
+  currency            String        @default("INR")
+  status              PaymentStatus @default(Pending)
+  is_test_payment     Boolean       @default(false)
+  payment_method      String?
+  failure_reason      String?
+  screenshot_url      String?
+  reject_reason       String?
+  created_at          DateTime      @default(now())
+  completed_at        DateTime?
+  uploaded_at         DateTime      @default(now())
+  verified_at         DateTime?
 
-  student        Student       @relation(fields: [student_id], references: [id], onDelete: Cascade)
+  student             Student       @relation(fields: [student_id], references: [id], onDelete: Cascade)
 
   @@index([status])
   @@index([student_id])
+  @@index([created_at])
   @@index([uploaded_at])
 }
 

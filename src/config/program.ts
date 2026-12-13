@@ -7,8 +7,8 @@ export interface TrainingModuleItem {
   isSamplePlaceholder: boolean;
 }
 
-const rawFee = Number(process.env.NEXT_PUBLIC_PROGRAM_FEE_INR ?? "500");
-export const PROGRAM_FEE_INR = Number.isFinite(rawFee) && rawFee > 0 ? Math.round(rawFee) : 500;
+const rawFee = Number(process.env.NEXT_PUBLIC_PROGRAM_FEE_INR ?? "499");
+export const PROGRAM_FEE_INR = Number.isFinite(rawFee) && rawFee > 0 ? Math.round(rawFee) : 499;
 
 const LINKEDIN_URL =
   process.env.NEXT_PUBLIC_SOCIAL_LINKEDIN ||
