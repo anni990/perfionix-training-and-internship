@@ -76,6 +76,10 @@ export function getConfiguredProgramFeeInr(): number {
   return Math.round(raw * 100) / 100;
 }
 
+export function isCashfreePaymentEnabled(): boolean {
+  return (process.env.ENABLE_CASHFREE_PAYMENT ?? "").trim().toLowerCase() === "true";
+}
+
 export function isLivePaymentTestMode(): boolean {
   return (process.env.LIVE_PAYMENT_TEST_MODE ?? "").trim().toLowerCase() === "true";
 }

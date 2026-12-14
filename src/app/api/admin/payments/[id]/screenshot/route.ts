@@ -1,7 +1,6 @@
-import fs from "node:fs/promises";
-import path from "node:path";
 import { NextRequest, NextResponse } from "next/server";
 import { getAdminSession } from "@/lib/auth";
+import { fetchPaymentScreenshotBuffer } from "@/lib/cloudinary";
 import { prisma } from "@/lib/prisma";
 
 export async function GET(
@@ -23,7 +22,7 @@ export async function GET(
       where: { id },
       include: {
         student: {
-          select: { student_name: true },
+          select: { id: true, student_name: true },
         },
       },
     });
@@ -36,50 +35,30 @@ export async function GET(
     }
 
     const download = request.nextUrl.searchParams.get("download") === "1";
-    const safeSlug = payment.student.student_name
-      .trim()
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, "-")
-      .replace(/^-|-$/g, "") || "student";
+    const safeSlug =
+      payment.student.student_name
+        .trim()
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, "-")
+        .replace(/^-|-$/g, "") || "student";
 
-    if (payment.screenshot_url.startsWith("/api/admin/screenshots/")) {
-      const filename = path.basename(payment.screenshot_url);
-      const filePath = path.join(process.cwd(), "storage", "screenshots", filename);
-      const buffer = await fs.readFile(filePath);
-      const ext = path.extname(filename).toLowerCase();
-      const contentType = ext === ".png" ? "image/png" : "image/jpeg";
-
-      return new NextResponse(buffer, {
-        status: 200,
-        headers: {
-          "Content-Type": contentType,
-          "Content-Disposition": download
-            ? `attachment; filename="payment-${safeSlug}${ext || ".jpg"}"`
-            : `inline; filename="payment-${safeSlug}${ext || ".jpg"}"`,
-          "Cache-Control": "private, no-store",
-        },
-      });
-    }
-
-    const upstream = await fetch(payment.screenshot_url);
-    if (!upstream.ok) {
+    const fetched = await fetchPaymentScreenshotBuffer(payment.screenshot_url);
+    if (!fetched) {
       return NextResponse.json(
         { error: "Unable to retrieve screenshot from storage." },
         { status: 502 }
       );
     }
 
-    const contentType = upstream.headers.get("content-type") || "image/jpeg";
-    const ext = contentType.includes("png") ? ".png" : ".jpg";
-    const arrayBuffer = await upstream.arrayBuffer();
+    const downloadFilename = `payment-${safeSlug}-${payment.student.id}${fetched.ext}`;
 
-    return new NextResponse(Buffer.from(arrayBuffer), {
+    return new NextResponse(new Uint8Array(fetched.buffer), {
       status: 200,
       headers: {
-        "Content-Type": contentType,
+        "Content-Type": fetched.contentType,
         "Content-Disposition": download
-          ? `attachment; filename="payment-${safeSlug}${ext}"`
-          : `inline; filename="payment-${safeSlug}${ext}"`,
+          ? `attachment; filename="${downloadFilename}"`
+          : `inline; filename="${downloadFilename}"`,
         "Cache-Control": "private, no-store",
       },
     });

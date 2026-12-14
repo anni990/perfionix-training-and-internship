@@ -6,12 +6,14 @@ import {
   generateCashfreeOrderId,
   getEffectiveCheckoutAmount,
   isAuthorizedLiveTester,
+  isCashfreePaymentEnabled,
 } from "@/lib/cashfree";
 import {
   attachCheckoutSessionCookie,
   getCheckoutSessionFromRequest,
 } from "@/lib/checkout-session";
 import { verifyOrderWithCashfree } from "@/lib/payment-reconcile";
+import { SUCCESS_PAYMENT_STATUSES } from "@/lib/payment-status";
 import { prisma } from "@/lib/prisma";
 import {
   validateRegistrationFields,
@@ -19,6 +21,13 @@ import {
 } from "@/lib/validation";
 
 export async function POST(request: NextRequest) {
+  if (!isCashfreePaymentEnabled()) {
+    return NextResponse.json(
+      { error: "Cashfree payment gateway is currently disabled." },
+      { status: 403 }
+    );
+  }
+
   try {
     const body = await request.json().catch(() => ({}));
     const requestedStudentId =
@@ -79,13 +88,16 @@ export async function POST(request: NextRequest) {
       student_name: student.student_name,
       college_name: student.college_name,
       branch: student.branch,
+      internship_course: student.internship_course ?? "",
       mobile: student.mobile,
       email: student.email,
       linkedin_url: student.linkedin_url ?? "",
       github_url: student.github_url ?? "",
       technical_skills: student.technical_skills,
     };
-    const fieldErrors = validateRegistrationFields(regPayload);
+    const fieldErrors = validateRegistrationFields(regPayload, {
+      allowEmptyInternshipCourse: student.internship_course === null,
+    });
     if (Object.keys(fieldErrors).length > 0 || !student.resume_url) {
       return NextResponse.json(
         {
@@ -103,8 +115,7 @@ export async function POST(request: NextRequest) {
       student.registration_status === "Confirmed" ||
       student.payments.some(
         (p) =>
-          !p.is_test_payment &&
-          (p.status === "Success" || p.status === "Verified")
+          !p.is_test_payment && SUCCESS_PAYMENT_STATUSES.includes(p.status)
       );
 
     if (alreadyPaid) {
@@ -208,6 +219,7 @@ export async function POST(request: NextRequest) {
     await prisma.payment.create({
       data: {
         student_id: student.id,
+        payment_channel: "CASHFREE",
         cashfree_order_id: cfOrder.order_id,
         payment_session_id: cfOrder.payment_session_id,
         amount: authoritativeAmount,

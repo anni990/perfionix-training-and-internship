@@ -1,5 +1,10 @@
 import Link from "next/link";
 import { ArrowRight, Clock } from "lucide-react";
+import {
+  ALL_FAILED_OR_REJECTED_STATUSES,
+  ALL_PENDING_STATUSES,
+  SUCCESS_PAYMENT_STATUSES,
+} from "@/lib/payment-status";
 import { prisma } from "@/lib/prisma";
 import { KpiCards } from "@/components/admin/KpiCards";
 import { RegistrationsChart } from "@/components/admin/RegistrationsChart";
@@ -23,12 +28,14 @@ export default async function AdminDashboardPage() {
   ] = await Promise.all([
     prisma.student.count(),
     prisma.payment.aggregate({
-      where: { status: { in: ["Success", "Verified"] } },
+      where: { status: { in: SUCCESS_PAYMENT_STATUSES } },
       _sum: { amount: true },
       _count: { _all: true },
     }),
-    prisma.payment.count({ where: { status: "Pending" } }),
-    prisma.payment.count({ where: { status: { in: ["Failed", "Rejected"] } } }),
+    prisma.payment.count({ where: { status: { in: ALL_PENDING_STATUSES } } }),
+    prisma.payment.count({
+      where: { status: { in: ALL_FAILED_OR_REJECTED_STATUSES } },
+    }),
     prisma.student.count({ where: { created_at: { gte: last24h } } }),
     prisma.student.findMany({
       where: { created_at: { gte: last14Days } },
@@ -36,7 +43,7 @@ export default async function AdminDashboardPage() {
       orderBy: { created_at: "asc" },
     }),
     prisma.payment.findMany({
-      where: { status: "Pending" },
+      where: { status: { in: ALL_PENDING_STATUSES } },
       orderBy: { created_at: "desc" },
       take: 5,
       include: {
@@ -134,7 +141,10 @@ export default async function AdminDashboardPage() {
                       {p.student.student_name}
                     </p>
                     <p className="truncate text-xs text-slate-400">
-                      {p.student.email} · {p.cashfree_order_id || p.student.college_name}
+                      {p.student.email} ·{" "}
+                      {p.payment_channel === "MANUAL_QR"
+                        ? `Manual QR${p.upi_utr ? ` (${p.upi_utr})` : ""}`
+                        : p.cashfree_order_id || p.student.college_name}
                     </p>
                   </div>
                   <div className="shrink-0 text-right">

@@ -2,7 +2,7 @@ import { v2 as cloudinary } from "cloudinary";
 import fs from "node:fs/promises";
 import path from "node:path";
 import crypto from "node:crypto";
-import type { ResumeMimeType } from "@/lib/validation";
+import type { ImageMimeType, ResumeMimeType } from "@/lib/validation";
 
 function isCloudinaryConfigured(): boolean {
   const cloudName = process.env.CLOUDINARY_CLOUD_NAME;
@@ -27,12 +27,45 @@ function configureCloudinary() {
   });
 }
 
-function extractCloudinaryPublicId(url: string): string | null {
+function extractCloudinaryImageInfo(url: string): {
+  publicId: string;
+  type: "upload" | "authenticated" | "private";
+  ext: string;
+} | null {
+  if (url.startsWith("cloudinary-auth://")) {
+    const rest = url.slice("cloudinary-auth://".length);
+    const match = rest.match(/^(.+)\.([a-zA-Z0-9]+)$/);
+    if (!match?.[1] || !match[2]) return null;
+    return {
+      type: "authenticated",
+      publicId: match[1],
+      ext: match[2].toLowerCase(),
+    };
+  }
+
+  if (url.startsWith("cloudinary-private://")) {
+    const rest = url.slice("cloudinary-private://".length);
+    const match = rest.match(/^(.+)\.([a-zA-Z0-9]+)$/);
+    if (!match?.[1] || !match[2]) return null;
+    return {
+      type: "private",
+      publicId: match[1],
+      ext: match[2].toLowerCase(),
+    };
+  }
+
   try {
     const parsed = new URL(url);
     if (!parsed.hostname.includes("cloudinary.com")) return null;
-    const match = parsed.pathname.match(/\/upload\/(?:v\d+\/)?(.+)\.[a-zA-Z0-9]+$/);
-    return match?.[1] ?? null;
+    const match = parsed.pathname.match(
+      /\/image\/(upload|authenticated|private)\/(?:s--[^/]+--\/)?(?:v\d+\/)?(.+)\.([a-zA-Z0-9]+)$/
+    );
+    if (!match?.[1] || !match[2] || !match[3]) return null;
+    return {
+      type: match[1] as "upload" | "authenticated" | "private",
+      publicId: match[2],
+      ext: match[3].toLowerCase(),
+    };
   } catch {
     return null;
   }
@@ -40,8 +73,15 @@ function extractCloudinaryPublicId(url: string): string | null {
 
 export async function storePaymentScreenshot(
   buffer: Buffer,
-  mimeType: "image/jpeg" | "image/png"
+  mimeType: ImageMimeType
 ): Promise<string> {
+  const ext =
+    mimeType === "image/png"
+      ? "png"
+      : mimeType === "image/webp"
+        ? "webp"
+        : "jpg";
+
   if (isCloudinaryConfigured()) {
     configureCloudinary();
 
@@ -49,9 +89,12 @@ export async function storePaymentScreenshot(
     const result = await cloudinary.uploader.upload(dataUri, {
       folder: "perfionix/payment-screenshots",
       resource_type: "image",
-      allowed_formats: ["jpg", "jpeg", "png"],
+      type: "authenticated",
+      public_id: `${Date.now()}-${crypto.randomUUID()}`,
+      allowed_formats: ["jpg", "jpeg", "png", "webp"],
     });
-    return result.secure_url;
+    // Store opaque authenticated reference rather than a pre-signed CDN URL
+    return `cloudinary-auth://${result.public_id}.${ext}`;
   }
 
   // Private local fallback when Cloudinary keys are not configured (kept outside public/)
@@ -59,13 +102,77 @@ export async function storePaymentScreenshot(
     throw new Error("Cloudinary credentials are required for file storage on Vercel.");
   }
 
-  const ext = mimeType === "image/png" ? "png" : "jpg";
   const filename = `${Date.now()}-${crypto.randomUUID()}.${ext}`;
   const dir = path.join(process.cwd(), "storage", "screenshots");
   await fs.mkdir(dir, { recursive: true });
   await fs.writeFile(path.join(dir, filename), buffer);
 
   return `/api/admin/screenshots/${filename}`;
+}
+
+export async function fetchPaymentScreenshotBuffer(
+  screenshotUrl: string
+): Promise<{ buffer: Buffer; ext: string; contentType: string } | null> {
+  const mimeForExt = (ext: string): string => {
+    const lower = ext.toLowerCase();
+    if (lower === "png" || lower === ".png") return "image/png";
+    if (lower === "webp" || lower === ".webp") return "image/webp";
+    return "image/jpeg";
+  };
+
+  if (screenshotUrl.startsWith("/api/admin/screenshots/")) {
+    const safeName = path.basename(screenshotUrl);
+    const filePath = path.join(process.cwd(), "storage", "screenshots", safeName);
+    const buffer = await fs.readFile(filePath);
+    const ext = path.extname(safeName).toLowerCase() || ".jpg";
+    return {
+      buffer,
+      ext: ext.startsWith(".") ? ext : `.${ext}`,
+      contentType: mimeForExt(ext),
+    };
+  }
+
+  if (isCloudinaryConfigured()) {
+    const info = extractCloudinaryImageInfo(screenshotUrl);
+    if (info) {
+      if (info.type === "authenticated" || info.type === "private") {
+        configureCloudinary();
+        const signedUrl = cloudinary.utils.private_download_url(
+          info.publicId,
+          info.ext,
+          {
+            resource_type: "image",
+            type: info.type,
+            expires_at: Math.floor(Date.now() / 1000) + 300,
+          }
+        );
+        const signedRes = await fetch(signedUrl);
+        if (signedRes.ok) {
+          return {
+            buffer: Buffer.from(await signedRes.arrayBuffer()),
+            ext: `.${info.ext}`,
+            contentType: mimeForExt(info.ext),
+          };
+        }
+      }
+    }
+  }
+
+  const upstream = await fetch(screenshotUrl);
+  if (!upstream.ok) {
+    return null;
+  }
+  const contentType = upstream.headers.get("content-type") || "image/jpeg";
+  const ext = contentType.includes("png")
+    ? ".png"
+    : contentType.includes("webp")
+      ? ".webp"
+      : ".jpg";
+  return {
+    buffer: Buffer.from(await upstream.arrayBuffer()),
+    ext,
+    contentType,
+  };
 }
 
 export async function deletePaymentScreenshot(
@@ -81,10 +188,13 @@ export async function deletePaymentScreenshot(
     }
 
     if (isCloudinaryConfigured()) {
-      const publicId = extractCloudinaryPublicId(screenshotUrl);
-      if (publicId) {
+      const info = extractCloudinaryImageInfo(screenshotUrl);
+      if (info) {
         configureCloudinary();
-        await cloudinary.uploader.destroy(publicId, { resource_type: "image" });
+        await cloudinary.uploader.destroy(info.publicId, {
+          resource_type: "image",
+          type: info.type,
+        });
       }
     }
   } catch (err) {

@@ -2,7 +2,11 @@
 
 import { useEffect, useState } from "react";
 import { AlertCircle, Loader2, Save, X } from "lucide-react";
-import { BRANCH_OPTIONS, TECHNICAL_SKILL_OPTIONS } from "@/config/program";
+import {
+  BRANCH_OPTIONS,
+  INTERNSHIP_COURSE_OPTIONS,
+  TECHNICAL_SKILL_OPTIONS,
+} from "@/config/program";
 import type { ValidationErrors } from "@/lib/validation";
 
 export interface EditableStudent {
@@ -10,6 +14,7 @@ export interface EditableStudent {
   student_name: string;
   college_name: string;
   branch: string;
+  internship_course?: string | null;
   mobile: string;
   email: string;
   linkedin_url: string | null;
@@ -29,6 +34,7 @@ export function EditStudentModal({
   const [studentName, setStudentName] = useState("");
   const [collegeName, setCollegeName] = useState("");
   const [branch, setBranch] = useState("");
+  const [internshipCourse, setInternshipCourse] = useState("");
   const [mobile, setMobile] = useState("");
   const [email, setEmail] = useState("");
   const [linkedinUrl, setLinkedinUrl] = useState("");
@@ -43,6 +49,7 @@ export function EditStudentModal({
     setStudentName(student.student_name);
     setCollegeName(student.college_name);
     setBranch(student.branch);
+    setInternshipCourse(student.internship_course ?? "");
     setMobile(student.mobile);
     setEmail(student.email);
     setLinkedinUrl(student.linkedin_url ?? "");
@@ -83,6 +90,7 @@ export function EditStudentModal({
           student_name: studentName,
           college_name: collegeName,
           branch,
+          internship_course: internshipCourse,
           mobile,
           email,
           linkedin_url: linkedinUrl,
@@ -189,6 +197,29 @@ export function EditStudentModal({
               </datalist>
               {fieldErrors.branch ? (
                 <p className="mt-1 text-xs text-rose-400">{fieldErrors.branch}</p>
+              ) : null}
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-slate-300">
+                Course for Internship
+              </label>
+              <select
+                value={internshipCourse}
+                onChange={(e) => setInternshipCourse(e.target.value)}
+                className={inputClass(Boolean(fieldErrors.internship_course))}
+              >
+                <option value="">Select course for internship</option>
+                {INTERNSHIP_COURSE_OPTIONS.map((course) => (
+                  <option key={course} value={course}>
+                    {course}
+                  </option>
+                ))}
+              </select>
+              {fieldErrors.internship_course ? (
+                <p className="mt-1 text-xs text-rose-400">
+                  {fieldErrors.internship_course}
+                </p>
               ) : null}
             </div>
 

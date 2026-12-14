@@ -1,0 +1,181 @@
+.carouselRoot {
+  --card-w: min(80vw, 296px);
+  --card-gap: 16px;
+  --v-idx: 3;
+  position: relative;
+  width: 100%;
+  outline: none;
+}
+
+.viewport {
+  position: relative;
+  width: 100%;
+  overflow-x: clip;
+  padding-top: 1.25rem;
+  padding-bottom: 1.75rem;
+  touch-action: pan-y;
+}
+
+.track {
+  position: relative;
+  left: 50%;
+  display: flex;
+  align-items: flex-start;
+  width: max-content;
+  gap: var(--card-gap);
+  transform: translate3d(
+    calc(-1 * (var(--v-idx) * (var(--card-w) + var(--card-gap)) + var(--card-w) / 2)),
+    0,
+    0
+  );
+  transition: transform 520ms cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: transform;
+}
+
+.trackNoTransition,
+.trackNoTransition * {
+  transition: none !important;
+}
+
+.card {
+  position: relative;
+  width: var(--card-w);
+  flex: 0 0 var(--card-w);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border-radius: 24px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-top-width: 3px;
+  background: linear-gradient(
+    165deg,
+    rgba(22, 26, 39, 0.94) 0%,
+    rgba(11, 14, 22, 0.98) 100%
+  );
+  padding: 1.5rem;
+  cursor: pointer;
+  box-shadow: 0 18px 42px -20px rgba(0, 0, 0, 0.82);
+  transition:
+    transform 520ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 520ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 360ms ease,
+    box-shadow 520ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.accentIndigo {
+  border-top-color: #6366f1;
+}
+
+.accentTeal {
+  border-top-color: #14b8a6;
+}
+
+.accentBlue {
+  border-top-color: #3b82f6;
+}
+
+.cardInactive {
+  transform: scale(0.92);
+  opacity: 0.65;
+  z-index: 5;
+}
+
+.cardInactive:hover {
+  transform: scale(0.95);
+  opacity: 0.88;
+}
+
+.cardActive {
+  transform: scale(1);
+  opacity: 1;
+  z-index: 20;
+}
+
+.cardActive.accentIndigo {
+  box-shadow:
+    0 26px 56px -20px rgba(0, 0, 0, 0.92),
+    0 14px 36px -18px rgba(99, 102, 241, 0.28);
+}
+
+.cardActive.accentTeal {
+  box-shadow:
+    0 26px 56px -20px rgba(0, 0, 0, 0.92),
+    0 14px 36px -18px rgba(20, 184, 166, 0.26);
+}
+
+.cardActive.accentBlue {
+  box-shadow:
+    0 26px 56px -20px rgba(0, 0, 0, 0.92),
+    0 14px 36px -18px rgba(59, 130, 246, 0.28);
+}
+
+.expandWrap {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition:
+    grid-template-rows 420ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 320ms ease;
+}
+
+.expandWrapOpen {
+  grid-template-rows: 1fr;
+  opacity: 1;
+}
+
+.expandInner {
+  overflow: hidden;
+  min-height: 0;
+}
+
+.edgeFadeLeft,
+.edgeFadeRight {
+  pointer-events: none;
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 28px;
+  z-index: 25;
+}
+
+.edgeFadeLeft {
+  left: 0;
+  background: linear-gradient(90deg, rgba(9, 10, 15, 0.92) 0%, transparent 100%);
+}
+
+.edgeFadeRight {
+  right: 0;
+  background: linear-gradient(270deg, rgba(9, 10, 15, 0.92) 0%, transparent 100%);
+}
+
+@media (min-width: 640px) {
+  .carouselRoot {
+    --card-w: 310px;
+    --card-gap: 20px;
+  }
+
+  .edgeFadeLeft,
+  .edgeFadeRight {
+    width: 56px;
+  }
+}
+
+@media (min-width: 1024px) {
+  .carouselRoot {
+    --card-w: 320px;
+    --card-gap: 24px;
+  }
+
+  .edgeFadeLeft,
+  .edgeFadeRight {
+    width: 84px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .track,
+  .card,
+  .expandWrap {
+    transition-duration: 0.01ms !important;
+  }
+}

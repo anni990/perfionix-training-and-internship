@@ -1,7 +1,24 @@
-export const MAX_SCREENSHOT_BYTES = 4 * 1024 * 1024; // 4 MB (fits under Vercel's 4.5 MB payload limit)
-export const ALLOWED_IMAGE_MIME_TYPES = ["image/jpeg", "image/png"] as const;
+import { INTERNSHIP_COURSE_OPTIONS } from "../config/program";
+
+export const MAX_SCREENSHOT_BYTES = 5 * 1024 * 1024; // 5 MB
+export const ALLOWED_IMAGE_MIME_TYPES = [
+  "image/jpeg",
+  "image/png",
+  "image/webp",
+] as const;
+export type ImageMimeType = (typeof ALLOWED_IMAGE_MIME_TYPES)[number];
 export const MISSING_SCREENSHOT_ERROR =
-  "Please upload your payment success screenshot to continue.";
+  "Please upload your payment screenshot to continue.";
+export const INVALID_SCREENSHOT_FORMAT_ERROR =
+  "Invalid file format. Please upload a JPG, JPEG, PNG, or WEBP image.";
+export const OVERSIZED_SCREENSHOT_ERROR =
+  "Payment screenshot size must not exceed 5 MB.";
+export const MISSING_UTR_ERROR =
+  "UPI Transaction ID / UTR Number is required.";
+export const INVALID_UTR_ERROR =
+  "Enter a valid UPI Transaction ID / UTR (6–50 letters/numbers).";
+export const DUPLICATE_UTR_ERROR =
+  "This UPI Transaction ID / UTR has already been submitted.";
 
 export const MAX_RESUME_BYTES = 5 * 1024 * 1024; // 5 MB
 export const ALLOWED_RESUME_MIME_TYPES = [
@@ -28,6 +45,7 @@ export interface RegistrationPayload {
   student_name: string;
   college_name: string;
   branch: string;
+  internship_course: string;
   mobile: string;
   email: string;
   linkedin_url: string;
@@ -36,8 +54,26 @@ export interface RegistrationPayload {
 }
 
 export type ValidationErrors = Partial<
-  Record<keyof RegistrationPayload | "screenshot" | "resume", string>
+  Record<keyof RegistrationPayload | "screenshot" | "resume" | "upi_utr", string>
 >;
+
+export function normalizeUpiUtr(raw: string | null | undefined): string | null {
+  const cleaned = (raw ?? "").trim().replace(/\s+/g, "").toUpperCase();
+  return cleaned.length > 0 ? cleaned : null;
+}
+
+export function validateUpiUtr(raw: string): string | null {
+  const cleaned = normalizeUpiUtr(raw);
+  if (!cleaned) return MISSING_UTR_ERROR;
+  if (!/^[A-Z0-9_-]{6,50}$/.test(cleaned)) {
+    return INVALID_UTR_ERROR;
+  }
+  return null;
+}
+
+export function isValidUpiUtr(raw: string): boolean {
+  return validateUpiUtr(raw) === null;
+}
 
 export function normalizeMobile(raw: string): string {
   const stripped = raw.trim().replace(/[\s\-()]+/g, "");
@@ -73,6 +109,11 @@ export function isValidBranch(value: string): boolean {
     trimmed.toLowerCase() !== "other" &&
     /[A-Za-z]/.test(trimmed)
   );
+}
+
+export function isValidInternshipCourse(value: string): boolean {
+  const trimmed = value.trim();
+  return (INTERNSHIP_COURSE_OPTIONS as readonly string[]).includes(trimmed);
 }
 
 export function isValidIndianMobile(value: string): boolean {
@@ -137,7 +178,8 @@ export function normalizeOptionalPlatformUrl(
 }
 
 export function validateRegistrationFields(
-  input: RegistrationPayload
+  input: RegistrationPayload,
+  options?: { allowEmptyInternshipCourse?: boolean }
 ): ValidationErrors {
   const errors: ValidationErrors = {};
 
@@ -151,6 +193,13 @@ export function validateRegistrationFields(
 
   if (!isValidBranch(input.branch)) {
     errors.branch = "Please select a branch or enter your branch name (minimum 2 characters).";
+  }
+
+  if (
+    !(options?.allowEmptyInternshipCourse && !input.internship_course.trim()) &&
+    !isValidInternshipCourse(input.internship_course)
+  ) {
+    errors.internship_course = "Please select a course for internship.";
   }
 
   if (!isValidIndianMobile(input.mobile)) {
@@ -192,18 +241,21 @@ export function validateScreenshotMeta(
   const hasValidExt =
     lowerName.endsWith(".jpg") ||
     lowerName.endsWith(".jpeg") ||
-    lowerName.endsWith(".png");
+    lowerName.endsWith(".png") ||
+    lowerName.endsWith(".webp");
+  const mime = file.type.toLowerCase().trim();
   const hasValidMime =
-    file.type === "image/jpeg" ||
-    file.type === "image/jpg" ||
-    file.type === "image/png";
+    mime === "image/jpeg" ||
+    mime === "image/jpg" ||
+    mime === "image/png" ||
+    mime === "image/webp";
 
   if (!hasValidExt || !hasValidMime) {
-    return "Screenshot must be a JPG, JPEG, or PNG image.";
+    return INVALID_SCREENSHOT_FORMAT_ERROR;
   }
 
   if (file.size > MAX_SCREENSHOT_BYTES) {
-    return "Screenshot file size must be 4 MB or less.";
+    return OVERSIZED_SCREENSHOT_ERROR;
   }
 
   return null;
@@ -298,8 +350,12 @@ export function detectResumeSignature(
   return null;
 }
 
-export function detectImageSignature(buffer: Buffer): "image/jpeg" | "image/png" | null {
-  if (buffer.length < 8) return null;
+export function detectImageSignature(
+  buffer: Buffer
+): "image/jpeg" | "image/png" | "image/webp" | null {
+  if (buffer.length < 12) {
+    if (buffer.length < 8) return null;
+  }
   // JPEG: FF D8 FF
   if (buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff) {
     return "image/jpeg";
@@ -316,6 +372,20 @@ export function detectImageSignature(buffer: Buffer): "image/jpeg" | "image/png"
     buffer[7] === 0x0a
   ) {
     return "image/png";
+  }
+  // WEBP: RIFF....WEBP
+  if (
+    buffer.length >= 12 &&
+    buffer[0] === 0x52 &&
+    buffer[1] === 0x49 &&
+    buffer[2] === 0x46 &&
+    buffer[3] === 0x46 &&
+    buffer[8] === 0x57 &&
+    buffer[9] === 0x45 &&
+    buffer[10] === 0x42 &&
+    buffer[11] === 0x50
+  ) {
+    return "image/webp";
   }
   return null;
 }

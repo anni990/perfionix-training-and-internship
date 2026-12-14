@@ -1,6 +1,15 @@
 import { NextRequest, NextResponse } from "next/server";
-import type { PaymentStatus, Prisma } from "@prisma/client";
+import type { Prisma } from "@prisma/client";
 import { getAdminSession } from "@/lib/auth";
+import {
+  ALL_FAILED_OR_REJECTED_STATUSES,
+  ALL_PENDING_STATUSES,
+  FAILED_PAYMENT_STATUSES,
+  PENDING_VERIFICATION_STATUSES,
+  REJECTED_PAYMENT_STATUSES,
+  SUCCESS_PAYMENT_STATUSES,
+  VERIFIED_PAYMENT_STATUSES,
+} from "@/lib/payment-status";
 import { prisma } from "@/lib/prisma";
 
 function escapeCsvCell(value: string): string {
@@ -18,7 +27,8 @@ export async function GET(request: NextRequest) {
   const search = params.get("search")?.trim();
   const college = params.get("college")?.trim();
   const branch = params.get("branch")?.trim();
-  const status = params.get("status")?.trim() as PaymentStatus | undefined;
+  const status = params.get("status")?.trim();
+  const channel = params.get("channel")?.trim();
 
   const where: Prisma.StudentWhereInput = {};
   if (search) {
@@ -30,12 +40,28 @@ export async function GET(request: NextRequest) {
   }
   if (college) where.college_name = { contains: college, mode: "insensitive" };
   if (branch) where.branch = branch;
-  if (status === ("Success" as PaymentStatus)) {
-    where.payments = { some: { status: { in: ["Success", "Verified"] } } };
-  } else if (status === ("Failed" as PaymentStatus)) {
-    where.payments = { some: { status: { in: ["Failed", "Rejected"] } } };
-  } else if (status && ["Pending", "Verified", "Rejected"].includes(status)) {
-    where.payments = { some: { status } };
+
+  const paymentSome: Prisma.PaymentWhereInput = {};
+  if (channel === "MANUAL_QR" || channel === "CASHFREE") {
+    paymentSome.payment_channel = channel;
+  }
+  if (status === "PENDING_VERIFICATION") {
+    paymentSome.status = { in: PENDING_VERIFICATION_STATUSES };
+  } else if (status === "VERIFIED") {
+    paymentSome.status = { in: VERIFIED_PAYMENT_STATUSES };
+  } else if (status === "REJECTED") {
+    paymentSome.status = { in: REJECTED_PAYMENT_STATUSES };
+  } else if (status === "FAILED") {
+    paymentSome.status = { in: FAILED_PAYMENT_STATUSES };
+  } else if (status === "Success" || status === "SUCCESS") {
+    paymentSome.status = { in: SUCCESS_PAYMENT_STATUSES };
+  } else if (status === "Pending" || status === "PENDING") {
+    paymentSome.status = { in: ALL_PENDING_STATUSES };
+  } else if (status === "Failed") {
+    paymentSome.status = { in: ALL_FAILED_OR_REJECTED_STATUSES };
+  }
+  if (Object.keys(paymentSome).length > 0) {
+    where.payments = { some: paymentSome };
   }
 
   const students = await prisma.student.findMany({
@@ -45,10 +71,14 @@ export async function GET(request: NextRequest) {
         orderBy: { created_at: "desc" },
         take: 1,
         select: {
+          payment_channel: true,
           status: true,
           amount: true,
           cashfree_order_id: true,
           cashfree_payment_id: true,
+          upi_utr: true,
+          verified_by: true,
+          verified_at: true,
         },
       },
     },
@@ -59,6 +89,7 @@ export async function GET(request: NextRequest) {
     "Student Name",
     "College Name",
     "Branch",
+    "Internship Course",
     "Mobile Number",
     "Email",
     "LinkedIn URL",
@@ -66,10 +97,13 @@ export async function GET(request: NextRequest) {
     "Technical Skills",
     "Resume File",
     "Resume URL",
+    "Payment Method",
     "Payment Status",
     "Order ID",
-    "Transaction ID",
+    "Transaction ID / UTR",
     "Amount (INR)",
+    "Verified By",
+    "Verified At",
     "Registration Date & Time",
   ];
 
@@ -79,6 +113,7 @@ export async function GET(request: NextRequest) {
       s.student_name,
       s.college_name,
       s.branch,
+      s.internship_course ?? "",
       s.mobile,
       s.email,
       s.linkedin_url ?? "",
@@ -86,10 +121,13 @@ export async function GET(request: NextRequest) {
       s.technical_skills.join("; "),
       s.resume_filename ?? "",
       s.resume_url ?? "",
+      latestPayment?.payment_channel ?? "CASHFREE",
       latestPayment?.status ?? "Pending",
       latestPayment?.cashfree_order_id ?? "",
-      latestPayment?.cashfree_payment_id ?? "",
+      latestPayment?.upi_utr ?? latestPayment?.cashfree_payment_id ?? "",
       String(Number(latestPayment?.amount ?? 0)),
+      latestPayment?.verified_by ?? "",
+      latestPayment?.verified_at ? latestPayment.verified_at.toISOString() : "",
       s.created_at.toISOString(),
     ]
       .map(escapeCsvCell)

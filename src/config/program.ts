@@ -139,6 +139,12 @@ export const BRANCH_OPTIONS = [
   "Other",
 ] as const;
 
+export const INTERNSHIP_COURSE_OPTIONS = [
+  "AIML",
+  "Data Analytics",
+  "Data Science",
+] as const;
+
 export const TECHNICAL_SKILL_OPTIONS = [
   "Python",
   "Java",

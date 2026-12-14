@@ -5,6 +5,7 @@ import {
   Check,
   CheckCircle2,
   Clock,
+  Download,
   Eye,
   IndianRupee,
   Loader2,
@@ -21,12 +22,21 @@ import {
   ScreenshotModal,
   type PaymentRecordForModal,
 } from "@/components/admin/ScreenshotModal";
+import {
+  formatPaymentChannelLabel,
+  formatPaymentStatusLabel,
+  isConfirmedPaymentStatus,
+  paymentStatusBadgeClass,
+} from "@/lib/payment-status";
 
-interface StatusCounts {
+interface FilterCounts {
   all: number;
-  Success: number;
-  Pending: number;
-  Failed: number;
+  manual_qr: number;
+  cashfree: number;
+  pending_verification: number;
+  verified: number;
+  rejected: number;
+  failed: number;
 }
 
 interface PaymentSummary {
@@ -38,11 +48,14 @@ interface PaymentSummary {
 
 export function PaymentsTable() {
   const [payments, setPayments] = useState<PaymentRecordForModal[]>([]);
-  const [counts, setCounts] = useState<StatusCounts>({
+  const [counts, setCounts] = useState<FilterCounts>({
     all: 0,
-    Success: 0,
-    Pending: 0,
-    Failed: 0,
+    manual_qr: 0,
+    cashfree: 0,
+    pending_verification: 0,
+    verified: 0,
+    rejected: 0,
+    failed: 0,
   });
   const [summary, setSummary] = useState<PaymentSummary>({
     totalSuccessfulPayments: 0,
@@ -53,7 +66,7 @@ export function PaymentsTable() {
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
-  const [statusFilter, setStatusFilter] = useState("");
+  const [activeFilter, setActiveFilter] = useState("all");
   const [search, setSearch] = useState("");
   const [loading, setLoading] = useState(true);
   const [actionId, setActionId] = useState<string | null>(null);
@@ -73,7 +86,9 @@ export function PaymentsTable() {
         page: String(page),
         limit: "15",
       });
-      if (statusFilter) qs.set("status", statusFilter);
+      if (activeFilter && activeFilter !== "all") {
+        qs.set("filter", activeFilter);
+      }
       if (search.trim()) qs.set("search", search.trim());
 
       const res = await fetch(`/api/admin/payments?${qs.toString()}`);
@@ -89,7 +104,7 @@ export function PaymentsTable() {
     } finally {
       setLoading(false);
     }
-  }, [page, statusFilter, search]);
+  }, [page, activeFilter, search]);
 
   useEffect(() => {
     fetchPayments();
@@ -97,7 +112,7 @@ export function PaymentsTable() {
 
   const handleAction = async (
     paymentId: string,
-    action: "approve" | "reject",
+    action: "verify" | "reject",
     reason?: string
   ) => {
     setActionId(paymentId);
@@ -164,21 +179,18 @@ export function PaymentsTable() {
     }
   };
 
-  const statusBadge = (status: PaymentRecordForModal["status"]) => {
-    if (status === "Success" || status === "Verified") {
-      return "border-emerald-400/35 bg-emerald-400/15 text-emerald-300";
-    }
-    if (status === "Failed" || status === "Rejected") {
-      return "border-rose-400/35 bg-rose-400/15 text-rose-300";
-    }
-    return "border-amber-400/35 bg-amber-400/15 text-amber-300";
-  };
-
   const tabs: { value: string; label: string; count: number }[] = [
-    { value: "", label: "All", count: counts.all },
-    { value: "Success", label: "Successful", count: counts.Success },
-    { value: "Pending", label: "Pending", count: counts.Pending },
-    { value: "Failed", label: "Failed", count: counts.Failed },
+    { value: "all", label: "All Payments", count: counts.all },
+    { value: "manual_qr", label: "Manual QR Payments", count: counts.manual_qr },
+    { value: "cashfree", label: "Cashfree Payments", count: counts.cashfree },
+    {
+      value: "pending_verification",
+      label: "Pending Verification",
+      count: counts.pending_verification,
+    },
+    { value: "verified", label: "Verified Payments", count: counts.verified },
+    { value: "rejected", label: "Rejected Payments", count: counts.rejected },
+    { value: "failed", label: "Failed Payments", count: counts.failed },
   ];
 
   return (
@@ -197,7 +209,7 @@ export function PaymentsTable() {
 
         <div className="rounded-2xl border border-white/10 bg-[#0e1118] p-4">
           <div className="flex items-center justify-between text-xs font-medium text-slate-400">
-            <span>Total Successful Payments</span>
+            <span>Total Successful / Verified</span>
             <CheckCircle2 className="h-4 w-4 text-emerald-400" />
           </div>
           <p className="mt-2 text-2xl font-bold text-white">
@@ -217,7 +229,7 @@ export function PaymentsTable() {
 
         <div className="rounded-2xl border border-white/10 bg-[#0e1118] p-4">
           <div className="flex items-center justify-between text-xs font-medium text-slate-400">
-            <span>Failed Payments</span>
+            <span>Failed / Rejected</span>
             <XCircle className="h-4 w-4 text-rose-400" />
           </div>
           <p className="mt-2 text-2xl font-bold text-white">
@@ -226,20 +238,20 @@ export function PaymentsTable() {
         </div>
       </div>
 
-      {/* Status Tabs & Search */}
-      <div className="flex flex-col gap-3 rounded-2xl border border-white/10 bg-[#0e1118] p-4 lg:flex-row lg:items-center lg:justify-between">
+      {/* Filters & Search */}
+      <div className="flex flex-col gap-3 rounded-2xl border border-white/10 bg-[#0e1118] p-4">
         <div className="flex flex-wrap items-center gap-1.5">
           {tabs.map((tab) => {
-            const active = statusFilter === tab.value;
+            const active = activeFilter === tab.value;
             return (
               <button
-                key={tab.label}
+                key={tab.value}
                 type="button"
                 onClick={() => {
                   setPage(1);
-                  setStatusFilter(tab.value);
+                  setActiveFilter(tab.value);
                 }}
-                className={`inline-flex items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-semibold transition ${
+                className={`inline-flex items-center gap-2 rounded-xl px-3 py-1.5 text-xs font-semibold transition ${
                   active
                     ? "bg-amber-400 text-slate-950"
                     : "border border-white/10 bg-[#090a0f] text-slate-300 hover:bg-white/[0.06]"
@@ -258,7 +270,7 @@ export function PaymentsTable() {
           })}
         </div>
 
-        <div className="relative w-full lg:max-w-sm">
+        <div className="relative w-full lg:max-w-md">
           <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" />
           <input
             type="text"
@@ -267,7 +279,7 @@ export function PaymentsTable() {
               setPage(1);
               setSearch(e.target.value);
             }}
-            placeholder="Search name, email, mobile, order or txn ID..."
+            placeholder="Search name, email, mobile, UTR, order or txn ID..."
             className="w-full rounded-xl border border-white/10 bg-[#090a0f] py-2 pl-9 pr-3 text-sm text-white placeholder-slate-500 focus:border-amber-300 focus:outline-none"
           />
         </div>
@@ -291,22 +303,28 @@ export function PaymentsTable() {
           </p>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[1100px] text-left text-sm">
+            <table className="w-full min-w-[1220px] text-left text-sm">
               <thead className="border-b border-white/10 bg-[#090a0f]/70 text-xs uppercase tracking-wider text-slate-400">
                 <tr>
                   <th className="px-4 py-3.5">Student</th>
+                  <th className="px-4 py-3.5">Payment Method</th>
                   <th className="px-4 py-3.5">Amount</th>
-                  <th className="px-4 py-3.5">Order ID</th>
-                  <th className="px-4 py-3.5">Transaction ID</th>
+                  <th className="px-4 py-3.5">Transaction ID / UTR</th>
                   <th className="px-4 py-3.5">Payment Date</th>
                   <th className="px-4 py-3.5">Status</th>
+                  <th className="px-4 py-3.5">Screenshot</th>
                   <th className="px-4 py-3.5 text-right">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-white/[0.06]">
                 {payments.map((p) => {
+                  const isManual = p.payment_channel === "MANUAL_QR";
                   const displayDate = p.completed_at || p.created_at || p.uploaded_at;
                   const reasonText = p.failure_reason || p.reject_reason;
+                  const isVerified = isConfirmedPaymentStatus(p.status);
+                  const isRejected =
+                    p.status === "REJECTED" || p.status === "Rejected";
+
                   return (
                     <tr key={p.id} className="transition-colors hover:bg-white/[0.02]">
                       <td className="px-4 py-3.5">
@@ -316,30 +334,58 @@ export function PaymentsTable() {
                           {p.student.mobile} · {p.student.college_name} ({p.student.branch})
                         </p>
                       </td>
+                      <td className="px-4 py-3.5">
+                        <span
+                          className={`inline-block rounded-lg border px-2.5 py-1 text-xs font-medium ${
+                            isManual
+                              ? "border-cyan-400/30 bg-cyan-400/10 text-cyan-200"
+                              : "border-amber-400/30 bg-amber-400/10 text-amber-200"
+                          }`}
+                        >
+                          {formatPaymentChannelLabel(p.payment_channel)}
+                        </span>
+                        {!isManual && p.payment_method ? (
+                          <p className="mt-1 text-[11px] text-slate-400">
+                            {p.payment_method}
+                          </p>
+                        ) : null}
+                      </td>
                       <td className="px-4 py-3.5 font-semibold text-slate-100">
                         <p>₹{Number(p.amount).toLocaleString("en-IN")}</p>
                         <p className="text-[11px] font-normal text-slate-400">
                           {p.currency || "INR"}
-                          {p.payment_method ? ` · ${p.payment_method}` : ""}
                         </p>
                       </td>
                       <td className="px-4 py-3.5 font-mono text-xs text-slate-300">
-                        {p.cashfree_order_id || "—"}
-                      </td>
-                      <td className="px-4 py-3.5 font-mono text-xs text-slate-300">
-                        {p.cashfree_payment_id || "—"}
+                        {isManual ? (
+                          <span>{p.upi_utr || "—"}</span>
+                        ) : (
+                          <div className="space-y-0.5">
+                            <p>{p.cashfree_payment_id || "—"}</p>
+                            {p.cashfree_order_id ? (
+                              <p className="text-[10px] text-slate-500">
+                                {p.cashfree_order_id}
+                              </p>
+                            ) : null}
+                          </div>
+                        )}
                       </td>
                       <td className="px-4 py-3.5 text-xs text-slate-400">
-                        {new Date(displayDate).toLocaleString()}
+                        <p>{new Date(displayDate).toLocaleString()}</p>
+                        {p.verified_by ? (
+                          <p className="mt-0.5 text-[10px] text-slate-500">
+                            By {p.verified_by}
+                          </p>
+                        ) : null}
                       </td>
                       <td className="px-4 py-3.5">
                         <div className="flex flex-wrap items-center gap-1.5">
                           <span
-                            className={`inline-block rounded-full border px-2.5 py-0.5 text-xs font-semibold ${statusBadge(
+                            className={`inline-block rounded-full border px-2.5 py-0.5 text-xs font-semibold ${paymentStatusBadgeClass(
                               p.status
                             )}`}
                           >
-                            {p.status}
+                            {formatPaymentStatusLabel(p.status)}
                           </span>
                           {p.is_test_payment ? (
                             <span className="inline-block rounded-full border border-cyan-400/35 bg-cyan-400/15 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-cyan-200">
@@ -356,30 +402,46 @@ export function PaymentsTable() {
                           </p>
                         ) : null}
                       </td>
+                      <td className="px-4 py-3.5">
+                        {isManual && p.screenshot_url ? (
+                          <div className="flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => setSelectedProof(p)}
+                              className="inline-flex items-center gap-1 rounded-lg border border-white/15 bg-[#090a0f] px-2.5 py-1.5 text-xs font-medium text-amber-300 hover:border-amber-300/50"
+                            >
+                              <Eye className="h-3.5 w-3.5" />
+                              <span>View Screenshot</span>
+                            </button>
+                            <a
+                              href={`/api/admin/payments/${p.id}/screenshot?download=1`}
+                              title="Download payment screenshot"
+                              className="inline-flex items-center gap-1 rounded-lg border border-white/15 bg-[#090a0f] px-2.5 py-1.5 text-xs font-medium text-slate-200 hover:border-cyan-300/50 hover:text-cyan-200"
+                            >
+                              <Download className="h-3.5 w-3.5" />
+                              <span>Download</span>
+                            </a>
+                          </div>
+                        ) : (
+                          <span className="text-xs text-slate-500">—</span>
+                        )}
+                      </td>
                       <td className="px-4 py-3.5 text-right">
                         <div className="inline-flex items-center justify-end gap-2">
-                          {p.screenshot_url ? (
+                          {isManual ? (
                             <>
                               <button
                                 type="button"
-                                onClick={() => setSelectedProof(p)}
-                                className="inline-flex items-center gap-1 rounded-lg border border-white/15 bg-[#090a0f] px-2.5 py-1.5 text-xs font-medium text-amber-300 hover:border-amber-300/50"
-                              >
-                                <Eye className="h-3.5 w-3.5" />
-                                <span>Proof</span>
-                              </button>
-                              <button
-                                type="button"
-                                disabled={actionId === p.id || p.status === "Verified"}
-                                onClick={() => handleAction(p.id, "approve")}
+                                disabled={actionId === p.id || isVerified}
+                                onClick={() => handleAction(p.id, "verify")}
                                 className="inline-flex items-center gap-1 rounded-lg bg-emerald-500/20 px-2.5 py-1.5 text-xs font-semibold text-emerald-300 ring-1 ring-emerald-400/40 hover:bg-emerald-500/30 disabled:opacity-40"
                               >
                                 <Check className="h-3.5 w-3.5" />
-                                <span>Approve</span>
+                                <span>Verify Payment</span>
                               </button>
                               <button
                                 type="button"
-                                disabled={actionId === p.id || p.status === "Rejected"}
+                                disabled={actionId === p.id || isRejected}
                                 onClick={() => {
                                   setRejectTarget(p);
                                   setRejectReason(p.reject_reason || "");
@@ -387,7 +449,7 @@ export function PaymentsTable() {
                                 className="inline-flex items-center gap-1 rounded-lg bg-rose-500/20 px-2.5 py-1.5 text-xs font-semibold text-rose-300 ring-1 ring-rose-400/40 hover:bg-rose-500/30 disabled:opacity-40"
                               >
                                 <X className="h-3.5 w-3.5" />
-                                <span>Reject</span>
+                                <span>Reject Payment</span>
                               </button>
                             </>
                           ) : null}
@@ -440,7 +502,7 @@ export function PaymentsTable() {
         payment={selectedProof}
         onClose={() => setSelectedProof(null)}
         busy={Boolean(selectedProof && actionId === selectedProof.id)}
-        onApprove={(id) => handleAction(id, "approve")}
+        onApprove={(id) => handleAction(id, "verify")}
         onReject={(p) => {
           setRejectTarget(p);
           setRejectReason(p.reject_reason || "");
@@ -470,13 +532,13 @@ export function PaymentsTable() {
               Student: {rejectTarget.student.student_name} ({rejectTarget.student.email})
             </p>
             <label className="mt-4 block text-sm font-medium text-slate-300">
-              Reason (optional)
+              Rejection Reason
             </label>
             <textarea
               rows={3}
               value={rejectReason}
               onChange={(e) => setRejectReason(e.target.value)}
-              placeholder="e.g. Blurry screenshot / UTR not visible"
+              placeholder="e.g. Blurry screenshot / UTR not visible / payment not received"
               className="mt-1.5 w-full rounded-xl border border-white/10 bg-[#090a0f] p-3 text-sm text-white placeholder-slate-500 focus:border-rose-400 focus:outline-none"
             />
             <div className="mt-5 flex justify-end gap-2">

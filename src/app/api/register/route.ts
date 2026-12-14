@@ -1,7 +1,20 @@
 import { NextRequest, NextResponse } from "next/server";
-import { deleteResume, storeResume } from "@/lib/cloudinary";
-import { getEffectiveCheckoutAmount } from "@/lib/cashfree";
+import {
+  deletePaymentScreenshot,
+  deleteResume,
+  storePaymentScreenshot,
+  storeResume,
+} from "@/lib/cloudinary";
+import {
+  getConfiguredProgramFeeInr,
+  getEffectiveCheckoutAmount,
+  isCashfreePaymentEnabled,
+} from "@/lib/cashfree";
 import { attachCheckoutSessionCookie } from "@/lib/checkout-session";
+import {
+  PENDING_VERIFICATION_STATUSES,
+  SUCCESS_PAYMENT_STATUSES,
+} from "@/lib/payment-status";
 import { prisma } from "@/lib/prisma";
 import {
   findStudentDuplicates,
@@ -9,21 +22,52 @@ import {
   normalizeUniqueStudentValues,
 } from "@/lib/student-uniqueness";
 import {
+  detectImageSignature,
   detectResumeSignature,
   DUPLICATE_FIELD_ERRORS,
+  DUPLICATE_UTR_ERROR,
   INVALID_RESUME_FORMAT_ERROR,
+  INVALID_SCREENSHOT_FORMAT_ERROR,
   MISSING_RESUME_ERROR,
+  MISSING_SCREENSHOT_ERROR,
   normalizeEmail,
   normalizeMobile,
+  normalizeUpiUtr,
   validateRegistrationFields,
   validateResumeMeta,
+  validateScreenshotMeta,
+  validateUpiUtr,
 } from "@/lib/validation";
+import { Prisma } from "@prisma/client";
 
 export async function POST(request: NextRequest) {
   let uploadedResumeUrl: string | null = null;
+  let uploadedScreenshotUrl: string | null = null;
 
   try {
     const formData = await request.formData();
+
+    const cashfreeEnabled = isCashfreePaymentEnabled();
+    const expectedChannel: "MANUAL_QR" | "CASHFREE" = cashfreeEnabled
+      ? "CASHFREE"
+      : "MANUAL_QR";
+
+    const rawChannel = String(formData.get("payment_channel") ?? "").trim().toUpperCase();
+    if (
+      (rawChannel === "MANUAL_QR" || rawChannel === "CASHFREE") &&
+      rawChannel !== expectedChannel
+    ) {
+      return NextResponse.json(
+        {
+          error: cashfreeEnabled
+            ? "Manual QR payment is currently disabled. Please complete payment via Cashfree Checkout."
+            : "Cashfree payment gateway is currently disabled. Please complete payment via Manual QR.",
+        },
+        { status: 400 }
+      );
+    }
+
+    const paymentChannel: "MANUAL_QR" | "CASHFREE" = expectedChannel;
 
     const rawSkills = formData.get("technical_skills");
     let parsedSkills: string[] = [];
@@ -43,10 +87,15 @@ export async function POST(request: NextRequest) {
       }
     }
 
+    const rawUtr = String(formData.get("upi_utr") ?? "");
+    const normalizedUtr =
+      paymentChannel === "MANUAL_QR" ? normalizeUpiUtr(rawUtr) : null;
+
     const payload = {
       student_name: String(formData.get("student_name") ?? "").trim(),
       college_name: String(formData.get("college_name") ?? "").trim(),
       branch: String(formData.get("branch") ?? "").trim(),
+      internship_course: String(formData.get("internship_course") ?? "").trim(),
       mobile: normalizeMobile(String(formData.get("mobile") ?? "")),
       email: normalizeEmail(String(formData.get("email") ?? "")),
       linkedin_url: String(formData.get("linkedin_url") ?? "").trim(),
@@ -55,6 +104,13 @@ export async function POST(request: NextRequest) {
     };
 
     const fieldErrors = validateRegistrationFields(payload);
+
+    if (paymentChannel === "MANUAL_QR") {
+      const utrErr = validateUpiUtr(rawUtr);
+      if (utrErr) {
+        fieldErrors.upi_utr = utrErr;
+      }
+    }
 
     const resumeEntry = formData.get("resume");
     let resumeFile: File | null = null;
@@ -73,7 +129,34 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    if (Object.keys(fieldErrors).length > 0 || !resumeFile) {
+    let screenshotFile: File | null = null;
+    if (paymentChannel === "MANUAL_QR") {
+      const screenshotEntry = formData.get("screenshot");
+      if (
+        !screenshotEntry ||
+        !(screenshotEntry instanceof File) ||
+        screenshotEntry.size === 0
+      ) {
+        fieldErrors.screenshot = MISSING_SCREENSHOT_ERROR;
+      } else {
+        const screenshotMetaErr = validateScreenshotMeta({
+          size: screenshotEntry.size,
+          type: screenshotEntry.type,
+          name: screenshotEntry.name,
+        });
+        if (screenshotMetaErr) {
+          fieldErrors.screenshot = screenshotMetaErr;
+        } else {
+          screenshotFile = screenshotEntry;
+        }
+      }
+    }
+
+    if (
+      Object.keys(fieldErrors).length > 0 ||
+      !resumeFile ||
+      (paymentChannel === "MANUAL_QR" && !screenshotFile)
+    ) {
       const firstError =
         Object.values(fieldErrors)[0] || "Invalid registration fields.";
       return NextResponse.json(
@@ -94,9 +177,42 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    let screenshotBuffer: Buffer | null = null;
+    let detectedImageMime: "image/jpeg" | "image/png" | "image/webp" | null =
+      null;
+    if (paymentChannel === "MANUAL_QR" && screenshotFile) {
+      screenshotBuffer = Buffer.from(await screenshotFile.arrayBuffer());
+      detectedImageMime = detectImageSignature(screenshotBuffer);
+      if (!detectedImageMime) {
+        return NextResponse.json(
+          {
+            error: INVALID_SCREENSHOT_FORMAT_ERROR,
+            fieldErrors: { screenshot: INVALID_SCREENSHOT_FORMAT_ERROR },
+          },
+          { status: 400 }
+        );
+      }
+    }
+
+    // Prevent duplicate UPI Transaction ID / UTR
+    if (normalizedUtr) {
+      const existingUtr = await prisma.payment.findUnique({
+        where: { upi_utr: normalizedUtr },
+        select: { id: true },
+      });
+      if (existingUtr) {
+        return NextResponse.json(
+          {
+            error: DUPLICATE_UTR_ERROR,
+            fieldErrors: { upi_utr: DUPLICATE_UTR_ERROR },
+          },
+          { status: 409 }
+        );
+      }
+    }
+
     const normalizedUnique = normalizeUniqueStudentValues(payload);
 
-    // Inspect all existing records matching any of the 4 unique fields
     const orClauses = [
       normalizedUnique.mobile ? { mobile: normalizedUnique.mobile } : null,
       normalizedUnique.email ? { email: normalizedUnique.email } : null,
@@ -115,17 +231,43 @@ export async function POST(request: NextRequest) {
             include: {
               payments: {
                 where: {
-                  is_test_payment: false,
-                  status: { in: ["Success", "Verified"] },
+                  OR: [
+                    {
+                      is_test_payment: false,
+                      status: { in: SUCCESS_PAYMENT_STATUSES },
+                    },
+                    {
+                      payment_channel: "MANUAL_QR",
+                      status: { in: PENDING_VERIFICATION_STATUSES },
+                    },
+                  ],
                 },
-                select: { id: true },
+                select: { id: true, status: true, payment_channel: true },
                 take: 1,
               },
             },
           })
         : [];
 
-    // Check if the user is resuming an existing pending/failed registration
+    const hasPendingManualVerification =
+      matchedStudents.length === 1 &&
+      matchedStudents[0].payments.some((p) =>
+        PENDING_VERIFICATION_STATUSES.includes(p.status)
+      );
+
+    if (hasPendingManualVerification) {
+      return NextResponse.json(
+        {
+          error:
+            "Your registration and payment screenshot have already been submitted and are pending admin verification.",
+          fieldErrors: {
+            email: "A registration with this email is already pending verification.",
+          },
+        },
+        { status: 409 }
+      );
+    }
+
     const canResumeExisting =
       matchedStudents.length === 1 &&
       matchedStudents[0].registration_status !== "Confirmed" &&
@@ -145,16 +287,105 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const storedResume = await storeResume(resumeBuffer, {
-      mimeType: detectedResume.mimeType,
-      ext: detectedResume.ext,
-      originalName: resumeFile.name,
-    });
+    const [storedResume, storedScreenshotUrl] = await Promise.all([
+      storeResume(resumeBuffer, {
+        mimeType: detectedResume.mimeType,
+        ext: detectedResume.ext,
+        originalName: resumeFile.name,
+      }),
+      paymentChannel === "MANUAL_QR" && screenshotBuffer && detectedImageMime
+        ? storePaymentScreenshot(screenshotBuffer, detectedImageMime)
+        : Promise.resolve(null),
+    ]);
+
     uploadedResumeUrl = storedResume.url;
+    uploadedScreenshotUrl = storedScreenshotUrl;
 
     const effectiveCheckout = getEffectiveCheckoutAmount();
-    const feeInr = effectiveCheckout.amount;
+    const manualFeeInr = getConfiguredProgramFeeInr();
 
+    if (paymentChannel === "MANUAL_QR") {
+      const result = await prisma.$transaction(async (tx) => {
+        let student;
+        let previousResumeUrl: string | null = null;
+
+        if (canResumeExisting) {
+          previousResumeUrl = matchedStudents[0].resume_url;
+          student = await tx.student.update({
+            where: { id: matchedStudents[0].id },
+            data: {
+              student_name: payload.student_name,
+              college_name: payload.college_name,
+              branch: payload.branch,
+              internship_course: payload.internship_course,
+              mobile: normalizedUnique.mobile!,
+              email: normalizedUnique.email!,
+              linkedin_url: normalizedUnique.linkedin_url,
+              github_url: normalizedUnique.github_url,
+              technical_skills: payload.technical_skills,
+              resume_url: storedResume.url,
+              resume_filename: storedResume.filename,
+              registration_status: "Pending",
+            },
+          });
+        } else {
+          student = await tx.student.create({
+            data: {
+              student_name: payload.student_name,
+              college_name: payload.college_name,
+              branch: payload.branch,
+              internship_course: payload.internship_course,
+              mobile: normalizedUnique.mobile!,
+              email: normalizedUnique.email!,
+              linkedin_url: normalizedUnique.linkedin_url,
+              github_url: normalizedUnique.github_url,
+              technical_skills: payload.technical_skills,
+              resume_url: storedResume.url,
+              resume_filename: storedResume.filename,
+              registration_status: "Pending",
+            },
+          });
+        }
+
+        const payment = await tx.payment.create({
+          data: {
+            student_id: student.id,
+            payment_channel: "MANUAL_QR",
+            payment_method: "MANUAL_QR",
+            amount: manualFeeInr,
+            currency: "INR",
+            status: "PENDING_VERIFICATION",
+            is_test_payment: false,
+            screenshot_url: storedScreenshotUrl,
+            upi_utr: normalizedUtr,
+          },
+        });
+
+        return { student, payment, previousResumeUrl };
+      });
+
+      if (
+        result.previousResumeUrl &&
+        result.previousResumeUrl !== storedResume.url
+      ) {
+        await deleteResume(result.previousResumeUrl);
+      }
+
+      return NextResponse.json(
+        {
+          id: result.student.id,
+          studentId: result.student.id,
+          paymentId: result.payment.id,
+          paymentChannel: "MANUAL_QR",
+          status: "PENDING_VERIFICATION",
+          message:
+            "Registration submitted successfully. Your payment is pending verification. You will be notified once your payment is verified.",
+        },
+        { status: 201 }
+      );
+    }
+
+    // Cashfree path: save/resume student with Pending status & return studentId for order creation
     if (canResumeExisting) {
       const existingStudent = matchedStudents[0];
       const previousResumeUrl = existingStudent.resume_url;
@@ -165,6 +396,7 @@ export async function POST(request: NextRequest) {
           student_name: payload.student_name,
           college_name: payload.college_name,
           branch: payload.branch,
+          internship_course: payload.internship_course,
           mobile: normalizedUnique.mobile!,
           email: normalizedUnique.email!,
           linkedin_url: normalizedUnique.linkedin_url,
@@ -184,9 +416,10 @@ export async function POST(request: NextRequest) {
         {
           id: updated.id,
           studentId: updated.id,
+          paymentChannel: "CASHFREE",
           resumed: true,
           registrationStatus: updated.registration_status,
-          feeInr,
+          feeInr: effectiveCheckout.amount,
           message:
             "Registration details saved. Proceed to payment to complete your enrollment.",
         },
@@ -216,9 +449,10 @@ export async function POST(request: NextRequest) {
       {
         id: created.id,
         studentId: created.id,
+        paymentChannel: "CASHFREE",
         resumed: false,
         registrationStatus: created.registration_status,
-        feeInr,
+        feeInr: effectiveCheckout.amount,
         message:
           "Registration saved with pending payment status. Proceed to payment to confirm.",
       },
@@ -227,8 +461,32 @@ export async function POST(request: NextRequest) {
     await attachCheckoutSessionCookie(response, request, created.id);
     return response;
   } catch (error) {
-    if (uploadedResumeUrl) {
-      await deleteResume(uploadedResumeUrl);
+    await Promise.all([
+      uploadedResumeUrl ? deleteResume(uploadedResumeUrl) : Promise.resolve(),
+      uploadedScreenshotUrl
+        ? deletePaymentScreenshot(uploadedScreenshotUrl)
+        : Promise.resolve(),
+    ]);
+
+    if (
+      error instanceof Prisma.PrismaClientKnownRequestError &&
+      error.code === "P2002"
+    ) {
+      const target = error.meta?.target;
+      const targets = Array.isArray(target)
+        ? target.map(String)
+        : typeof target === "string"
+          ? [target]
+          : [];
+      if (targets.some((t) => t.includes("upi_utr"))) {
+        return NextResponse.json(
+          {
+            error: DUPLICATE_UTR_ERROR,
+            fieldErrors: { upi_utr: DUPLICATE_UTR_ERROR },
+          },
+          { status: 409 }
+        );
+      }
     }
 
     const uniqueErrors = mapPrismaUniqueError(error);

@@ -12,6 +12,7 @@ import {
   isValidCollegeName,
   isValidEmail,
   isValidIndianMobile,
+  isValidInternshipCourse,
   isValidPlatformUrl,
   isValidStudentName,
   normalizeEmail,
@@ -48,6 +49,11 @@ export async function PATCH(
       body?.college_name ?? existingStudent.college_name
     ).trim();
     const branch = String(body?.branch ?? existingStudent.branch).trim();
+    const rawCourse =
+      body?.internship_course !== undefined
+        ? String(body.internship_course ?? "").trim()
+        : (existingStudent.internship_course ?? "");
+    const internship_course = rawCourse || null;
     const mobile = normalizeMobile(String(body?.mobile ?? existingStudent.mobile));
     const email = normalizeEmail(String(body?.email ?? existingStudent.email));
     const rawLinkedin =
@@ -75,6 +81,13 @@ export async function PATCH(
     if (!isValidBranch(branch)) {
       fieldErrors.branch =
         "Please select a branch or enter your branch name (minimum 2 characters).";
+    }
+    if (
+      internship_course !== null
+        ? !isValidInternshipCourse(internship_course)
+        : existingStudent.internship_course !== null
+    ) {
+      fieldErrors.internship_course = "Please select a valid internship course.";
     }
     if (!isValidIndianMobile(mobile)) {
       fieldErrors.mobile =
@@ -122,6 +135,7 @@ export async function PATCH(
         student_name,
         college_name,
         branch,
+        internship_course,
         mobile: normalizedUnique.mobile!,
         email: normalizedUnique.email!,
         linkedin_url: normalizedUnique.linkedin_url,

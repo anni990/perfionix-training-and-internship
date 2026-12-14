@@ -14,12 +14,23 @@ enum RegistrationStatus {
   Failed
 }
 
+enum PaymentChannel {
+  MANUAL_QR
+  CASHFREE
+}
+
 enum PaymentStatus {
   Pending
   Success
   Failed
   Verified
   Rejected
+  PENDING_VERIFICATION
+  VERIFIED
+  REJECTED
+  SUCCESS
+  FAILED
+  PENDING
 }
 
 model Student {
@@ -27,6 +38,7 @@ model Student {
   student_name        String
   college_name        String
   branch              String
+  internship_course   String?
   mobile              String             @unique
   email               String             @unique
   linkedin_url        String?            @unique
@@ -41,27 +53,31 @@ model Student {
 }
 
 model Payment {
-  id                  String        @id @default(cuid())
+  id                  String         @id @default(cuid())
   student_id          String
-  cashfree_order_id   String?       @unique
-  cashfree_payment_id String?       @unique
+  payment_channel     PaymentChannel @default(CASHFREE)
+  cashfree_order_id   String?        @unique
+  cashfree_payment_id String?        @unique
+  upi_utr             String?        @unique
   payment_session_id  String?
-  amount              Decimal       @db.Decimal(10, 2)
-  currency            String        @default("INR")
-  status              PaymentStatus @default(Pending)
-  is_test_payment     Boolean       @default(false)
+  amount              Decimal        @db.Decimal(10, 2)
+  currency            String         @default("INR")
+  status              PaymentStatus  @default(Pending)
+  is_test_payment     Boolean        @default(false)
   payment_method      String?
   failure_reason      String?
   screenshot_url      String?
   reject_reason       String?
-  created_at          DateTime      @default(now())
+  verified_by         String?
+  created_at          DateTime       @default(now())
   completed_at        DateTime?
-  uploaded_at         DateTime      @default(now())
+  uploaded_at         DateTime       @default(now())
   verified_at         DateTime?
 
-  student             Student       @relation(fields: [student_id], references: [id], onDelete: Cascade)
+  student             Student        @relation(fields: [student_id], references: [id], onDelete: Cascade)
 
   @@index([status])
+  @@index([payment_channel])
   @@index([student_id])
   @@index([created_at])
   @@index([uploaded_at])

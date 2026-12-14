@@ -19,7 +19,12 @@ export async function GET(
   try {
     const fileBuffer = await fs.readFile(filePath);
     const ext = path.extname(safeName).toLowerCase();
-    const contentType = ext === ".png" ? "image/png" : "image/jpeg";
+    const contentType =
+      ext === ".png"
+        ? "image/png"
+        : ext === ".webp"
+          ? "image/webp"
+          : "image/jpeg";
     const download = request.nextUrl.searchParams.get("download") === "1";
 
     return new NextResponse(fileBuffer, {

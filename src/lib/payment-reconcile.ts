@@ -5,6 +5,10 @@ import {
   getConfiguredProgramFeeInr,
   type CashfreePaymentItem,
 } from "@/lib/cashfree";
+import {
+  isConfirmedPaymentStatus,
+  SUCCESS_PAYMENT_STATUSES,
+} from "@/lib/payment-status";
 import { prisma } from "@/lib/prisma";
 
 export interface ReconcileInput {
@@ -34,7 +38,7 @@ export async function reconcileCashfreePaymentInDb(input: ReconcileInput) {
       Number(existing.amount) >= getConfiguredProgramFeeInr();
 
     // Never allow a later failed/pending event to overwrite an already successful payment
-    if (existing.status === "Success" || existing.status === "Verified") {
+    if (isConfirmedPaymentStatus(existing.status)) {
       if (isQualifiedFullPayment && existing.student.registration_status !== "Confirmed") {
         const confirmedStudent = await tx.student.update({
           where: { id: existing.student_id },
@@ -122,7 +126,8 @@ export async function reconcileCashfreePaymentInDb(input: ReconcileInput) {
         where: {
           student_id: existing.student_id,
           id: { not: existing.id },
-          status: { in: ["Success", "Verified"] },
+          is_test_payment: false,
+          status: { in: SUCCESS_PAYMENT_STATUSES },
         },
         select: { id: true },
       });
@@ -188,7 +193,7 @@ export async function verifyOrderWithCashfree(orderId: string) {
   }
 
   // If already finalized as Success/Verified, return immediately
-  if (existing.status === "Success" || existing.status === "Verified") {
+  if (isConfirmedPaymentStatus(existing.status)) {
     return reconcileCashfreePaymentInDb({
       orderId,
       paymentStatus: "Success",

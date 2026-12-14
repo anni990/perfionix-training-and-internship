@@ -1,14 +1,40 @@
 import { NextRequest, NextResponse } from "next/server";
+import {
+  PENDING_VERIFICATION_STATUSES,
+  SUCCESS_PAYMENT_STATUSES,
+} from "@/lib/payment-status";
 import { prisma } from "@/lib/prisma";
 import {
   findStudentDuplicates,
   normalizeUniqueStudentValues,
 } from "@/lib/student-uniqueness";
-import { normalizeEmail, normalizeMobile } from "@/lib/validation";
+import {
+  DUPLICATE_UTR_ERROR,
+  normalizeEmail,
+  normalizeMobile,
+  normalizeUpiUtr,
+} from "@/lib/validation";
 
 export async function POST(request: NextRequest) {
   try {
     const body = await request.json().catch(() => ({}));
+
+    const utr =
+      typeof body?.upi_utr === "string" ? normalizeUpiUtr(body.upi_utr) : null;
+
+    if (utr) {
+      const existingUtr = await prisma.payment.findUnique({
+        where: { upi_utr: utr },
+        select: { id: true },
+      });
+      if (existingUtr) {
+        return NextResponse.json({
+          ok: false,
+          resumable: false,
+          duplicates: { upi_utr: DUPLICATE_UTR_ERROR },
+        });
+      }
+    }
 
     const values = normalizeUniqueStudentValues({
       mobile: typeof body?.mobile === "string" ? body.mobile : undefined,
@@ -33,10 +59,18 @@ export async function POST(request: NextRequest) {
         include: {
           payments: {
             where: {
-              is_test_payment: false,
-              status: { in: ["Success", "Verified"] },
+              OR: [
+                {
+                  is_test_payment: false,
+                  status: { in: SUCCESS_PAYMENT_STATUSES },
+                },
+                {
+                  payment_channel: "MANUAL_QR",
+                  status: { in: PENDING_VERIFICATION_STATUSES },
+                },
+              ],
             },
-            select: { id: true },
+            select: { id: true, status: true },
             take: 1,
           },
         },

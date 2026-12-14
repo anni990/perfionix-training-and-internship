@@ -1,7 +1,12 @@
 import { PROGRAM_CONFIG } from "@/config/program";
 import { RegistrationForm } from "@/components/public/RegistrationForm";
+import { isCashfreePaymentEnabled } from "@/lib/cashfree";
+
+export const dynamic = "force-dynamic";
 
 export default function RegisterPage() {
+  const cashfreeEnabled = isCashfreePaymentEnabled();
+
   return (
     <div className="mx-auto max-w-6xl px-4 py-12 sm:px-6 sm:py-16">
       <div className="mx-auto mb-10 max-w-2xl text-center">
@@ -15,11 +20,13 @@ export default function RegisterPage() {
           Register for {PROGRAM_CONFIG.title}
         </h1>
         <p className="mt-3 text-sm text-slate-300 sm:text-base">
-          Fill in your student details, upload your resume, and complete your registration securely via Cashfree Checkout.
+          {cashfreeEnabled
+            ? "Fill in your student details, upload your resume, and complete payment via Cashfree Checkout."
+            : "Fill in your student details, upload your resume, and complete payment via PhonePe UPI QR."}
         </p>
       </div>
 
-      <RegistrationForm />
+      <RegistrationForm cashfreeEnabled={cashfreeEnabled} />
     </div>
   );
 }

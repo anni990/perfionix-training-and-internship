@@ -6,6 +6,7 @@ import {
 } from "@/config/program";
 import { UnfoldCurriculum } from "@/components/3d/UnfoldCurriculum";
 import { MagneticButton } from "@/components/layout/MagneticButton";
+import { CourseTrackCarousel } from "@/components/public/CourseTrackCarousel";
 import { ScrollReveal } from "@/components/public/ScrollReveal";
 import { TiltCard } from "@/components/public/TiltCard";
 
@@ -73,6 +74,11 @@ export default function ModulesPage() {
               {PROGRAM_CONFIG.prerequisites}
             </p>
           </TiltCard>
+        </section>
+
+        {/* Explore Courses by Track Carousel */}
+        <section className="mt-14">
+          <CourseTrackCarousel />
         </section>
 
         {/* Module-wise Curriculum (Unfold Scroll-Driven Curved Path) */}
