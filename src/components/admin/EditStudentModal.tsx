@@ -210,7 +210,12 @@ export function EditStudentModal({
                 className={inputClass(Boolean(fieldErrors.internship_course))}
               >
                 <option value="">Select course for internship</option>
-                {INTERNSHIP_COURSE_OPTIONS.map((course) => (
+                {Array.from(
+                  new Set([
+                    ...INTERNSHIP_COURSE_OPTIONS,
+                    ...(student.internship_course ? [student.internship_course] : []),
+                  ])
+                ).map((course) => (
                   <option key={course} value={course}>
                     {course}
                   </option>

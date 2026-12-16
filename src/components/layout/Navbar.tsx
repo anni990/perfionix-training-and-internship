@@ -80,6 +80,16 @@ export function Navbar() {
             <Linkedin className="h-4 w-4" />
           </a>
           <Link
+            href="/student/login"
+            className={`rounded-full border px-4 py-2 text-sm font-medium transition ${
+              pathname?.startsWith("/student")
+                ? "border-cyan-400/50 bg-cyan-400/15 text-cyan-200"
+                : "border-white/15 bg-white/[0.04] text-slate-200 hover:border-cyan-400/40 hover:bg-white/[0.08] hover:text-white"
+            }`}
+          >
+            Student Sign In
+          </Link>
+          <Link
             href="/register"
             data-cursor-label="Register"
             className="rounded-full bg-gradient-to-r from-amber-300 via-yellow-400 to-amber-500 px-5 py-2 text-sm font-semibold text-slate-950 shadow-[0_0_24px_rgba(250,204,21,0.3)] transition hover:brightness-105"
@@ -126,6 +136,19 @@ export function Navbar() {
               );
             })}
             <li className="mt-1 border-t border-white/10 pt-2">
+              <Link
+                href="/student/login"
+                onClick={() => setMobileOpen(false)}
+                className={`block rounded-xl px-4 py-2.5 text-sm font-medium transition-colors ${
+                  pathname?.startsWith("/student")
+                    ? "bg-cyan-400/15 text-cyan-200 ring-1 ring-cyan-400/35"
+                    : "text-cyan-200 hover:bg-white/10"
+                }`}
+              >
+                Student Sign In
+              </Link>
+            </li>
+            <li>
               <a
                 href={PROGRAM_CONFIG.contact.linkedinHref}
                 target="_blank"

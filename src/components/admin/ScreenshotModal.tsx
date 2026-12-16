@@ -20,6 +20,7 @@ export interface PaymentRecordForModal {
   failure_reason?: string | null;
   screenshot_url: string | null;
   status: string;
+  verification_status?: "PENDING" | "APPROVED" | "REJECTED";
   is_test_payment?: boolean;
   reject_reason: string | null;
   verified_by?: string | null;
@@ -27,6 +28,14 @@ export interface PaymentRecordForModal {
   completed_at?: string | null;
   uploaded_at: string;
   verified_at?: string | null;
+  approved_at?: string | null;
+  rejected_at?: string | null;
+  notifications?: Array<{
+    id: string;
+    event_type: string;
+    status: string;
+    created_at: string;
+  }>;
   student: {
     id: string;
     student_name: string;
@@ -34,7 +43,9 @@ export interface PaymentRecordForModal {
     mobile: string;
     college_name: string;
     branch: string;
+    internship_course?: string | null;
     registration_status?: "Pending" | "Confirmed" | "Failed";
+    created_at?: string;
   };
 }
 
@@ -65,9 +76,10 @@ export function ScreenshotModal({
   const downloadHref = `/api/admin/payments/${payment.id}/screenshot?download=1`;
   const isManual =
     payment.payment_channel === "MANUAL_QR" || Boolean(payment.screenshot_url);
-  const isVerified = isConfirmedPaymentStatus(payment.status);
-  const isRejected =
-    payment.status === "REJECTED" || payment.status === "Rejected";
+  const canApproveGateway =
+    !isManual && isConfirmedPaymentStatus(payment.status);
+  const isApproved = payment.verification_status === "APPROVED";
+  const isRejected = payment.verification_status === "REJECTED";
 
   return (
     <div
@@ -139,9 +151,9 @@ export function ScreenshotModal({
           </div>
         </div>
 
-        {/* Image Viewport (proxied through authenticated admin route) */}
+        {/* Image Viewport / Cashfree Proof Summary */}
         <div className="flex-1 overflow-auto bg-[#07080d] p-6">
-          <div className="flex min-h-[320px] items-center justify-center">
+          <div className="flex min-h-[280px] items-center justify-center">
             {payment.screenshot_url ? (
               /* eslint-disable-next-line @next/next/no-img-element */
               <img
@@ -151,9 +163,33 @@ export function ScreenshotModal({
                 className="max-h-[65vh] w-auto rounded-lg object-contain transition-transform duration-150"
               />
             ) : (
-              <p className="text-sm text-slate-400">
-                No manual screenshot attached (Cashfree Gateway transaction).
-              </p>
+              <div className="w-full max-w-lg rounded-2xl border border-white/10 bg-[#0e1118] p-6 text-sm text-slate-300 space-y-3">
+                <p className="text-xs font-semibold uppercase tracking-wider text-amber-300">
+                  Cashfree Gateway Payment Proof
+                </p>
+                <div className="flex justify-between gap-3 border-b border-white/10 pb-2">
+                  <span className="text-slate-400">Registration ID</span>
+                  <span className="font-mono text-xs text-white">{payment.student.id}</span>
+                </div>
+                <div className="flex justify-between gap-3 border-b border-white/10 pb-2">
+                  <span className="text-slate-400">Cashfree Order ID</span>
+                  <span className="font-mono text-xs text-white">{payment.cashfree_order_id || "—"}</span>
+                </div>
+                <div className="flex justify-between gap-3 border-b border-white/10 pb-2">
+                  <span className="text-slate-400">Transaction ID</span>
+                  <span className="font-mono text-xs text-white">{payment.cashfree_payment_id || "—"}</span>
+                </div>
+                <div className="flex justify-between gap-3 border-b border-white/10 pb-2">
+                  <span className="text-slate-400">Gateway Status</span>
+                  <span className="font-semibold text-white">{formatPaymentStatusLabel(payment.status)}</span>
+                </div>
+                <div className="flex justify-between gap-3">
+                  <span className="text-slate-400">Verification Status</span>
+                  <span className="font-semibold text-amber-300">
+                    {payment.verification_status || "PENDING"}
+                  </span>
+                </div>
+              </div>
             )}
           </div>
         </div>
@@ -190,18 +226,18 @@ export function ScreenshotModal({
 
           {onApprove || onReject || onDeleteStudent ? (
             <div className="flex flex-wrap items-center gap-2">
-              {isManual && onApprove ? (
+              {(isManual || canApproveGateway) && onApprove ? (
                 <button
                   type="button"
-                  disabled={busy || isVerified}
+                  disabled={busy || isApproved}
                   onClick={() => onApprove(payment.id)}
                   className="inline-flex items-center gap-1 rounded-lg bg-emerald-500/20 px-3 py-1.5 text-xs font-semibold text-emerald-300 ring-1 ring-emerald-400/40 hover:bg-emerald-500/30 disabled:opacity-40"
                 >
                   <Check className="h-3.5 w-3.5" />
-                  <span>Verify Payment</span>
+                  <span>Approve Payment</span>
                 </button>
               ) : null}
-              {isManual && onReject ? (
+              {(isManual || canApproveGateway) && onReject ? (
                 <button
                   type="button"
                   disabled={busy || isRejected}

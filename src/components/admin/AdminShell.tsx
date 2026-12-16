@@ -4,12 +4,24 @@ import Image from "next/image";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useState } from "react";
-import { CreditCard, LayoutDashboard, LogOut, ShieldCheck, Users } from "lucide-react";
+import {
+  BookOpen,
+  CreditCard,
+  HardDrive,
+  LayoutDashboard,
+  LogOut,
+  ShieldCheck,
+  SlidersHorizontal,
+  Users,
+} from "lucide-react";
 
 const ADMIN_NAV = [
   { href: "/admin", label: "Dashboard", icon: LayoutDashboard },
   { href: "/admin/students", label: "Students", icon: Users },
   { href: "/admin/payments", label: "Payments", icon: CreditCard },
+  { href: "/admin/registration", label: "Registration", icon: SlidersHorizontal },
+  { href: "/admin/training", label: "Training", icon: BookOpen },
+  { href: "/admin/storage", label: "Storage", icon: HardDrive },
 ];
 
 export function AdminShell({
@@ -103,7 +115,7 @@ export function AdminShell({
         {/* Mobile Nav Strip */}
         <nav
           aria-label="Mobile Admin Navigation"
-          className="flex items-center gap-1 border-t border-white/10 px-4 py-2 md:hidden"
+          className="flex items-center gap-1 overflow-x-auto border-t border-white/10 px-4 py-2 md:hidden"
         >
           {ADMIN_NAV.map((item) => {
             const Icon = item.icon;
@@ -116,7 +128,7 @@ export function AdminShell({
               <Link
                 key={item.href}
                 href={item.href}
-                className={`flex flex-1 items-center justify-center gap-1.5 rounded-lg py-1.5 text-xs font-medium transition ${
+                className={`flex shrink-0 flex-1 items-center justify-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium transition ${
                   active
                     ? "bg-white/10 text-white"
                     : "text-slate-400 hover:text-slate-200"

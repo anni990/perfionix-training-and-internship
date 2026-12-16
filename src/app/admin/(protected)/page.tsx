@@ -6,6 +6,7 @@ import {
   SUCCESS_PAYMENT_STATUSES,
 } from "@/lib/payment-status";
 import { prisma } from "@/lib/prisma";
+import { AdminAutoRefresh } from "@/components/admin/AdminAutoRefresh";
 import { KpiCards } from "@/components/admin/KpiCards";
 import { RegistrationsChart } from "@/components/admin/RegistrationsChart";
 
@@ -73,6 +74,7 @@ export default async function AdminDashboardPage() {
 
   return (
     <div className="space-y-6">
+      <AdminAutoRefresh intervalMs={6000} />
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-white">Dashboard</h1>

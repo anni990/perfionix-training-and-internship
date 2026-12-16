@@ -13,6 +13,7 @@ import {
   VERIFIED_PAYMENT_STATUSES,
 } from "@/lib/payment-status";
 import { prisma } from "@/lib/prisma";
+import { reconcileCycleStateTx, runCycleTransaction } from "@/lib/registration-cycles";
 
 function buildStudentWhere(params: URLSearchParams): Prisma.StudentWhereInput {
   const search = params.get("search")?.trim();
@@ -20,8 +21,13 @@ function buildStudentWhere(params: URLSearchParams): Prisma.StudentWhereInput {
   const branch = params.get("branch")?.trim();
   const status = params.get("status")?.trim();
   const channel = params.get("channel")?.trim();
+  const cycleId = params.get("cycleId")?.trim();
 
   const where: Prisma.StudentWhereInput = {};
+
+  if (cycleId) {
+    where.cycle_id = cycleId;
+  }
 
   if (search) {
     where.OR = [
@@ -94,7 +100,21 @@ export async function GET(request: NextRequest) {
       prisma.student.count({ where }),
       prisma.student.findMany({
         where,
-        include: {
+        select: {
+          id: true,
+          student_name: true,
+          college_name: true,
+          branch: true,
+          internship_course: true,
+          mobile: true,
+          email: true,
+          linkedin_url: true,
+          github_url: true,
+          technical_skills: true,
+          resume_url: true,
+          resume_filename: true,
+          registration_status: true,
+          created_at: true,
           payments: {
             orderBy: { created_at: "desc" },
             take: 1,
@@ -192,6 +212,7 @@ export async function DELETE(request: NextRequest) {
       where: { id: { in: ids } },
       include: {
         payments: { select: { screenshot_url: true } },
+        doubts: { select: { screenshot_url: true } },
       },
     });
 
@@ -202,13 +223,18 @@ export async function DELETE(request: NextRequest) {
       );
     }
 
-    const result = await prisma.student.deleteMany({
-      where: { id: { in: students.map((s) => s.id) } },
+    const result = await runCycleTransaction(async (tx) => {
+      const deleted = await tx.student.deleteMany({
+        where: { id: { in: students.map((s) => s.id) } },
+      });
+      await reconcileCycleStateTx(tx, new Date());
+      return deleted;
     });
 
-    const screenshotUrls = students.flatMap((s) =>
-      s.payments.map((p) => p.screenshot_url)
-    );
+    const screenshotUrls = [
+      ...students.flatMap((s) => s.payments.map((p) => p.screenshot_url)),
+      ...students.flatMap((s) => s.doubts.map((d) => d.screenshot_url)),
+    ];
     await Promise.all([
       ...screenshotUrls.map((url) => deletePaymentScreenshot(url)),
       ...students.map((s) => deleteResume(s.resume_url)),

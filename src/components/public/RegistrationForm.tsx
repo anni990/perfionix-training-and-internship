@@ -1,13 +1,21 @@
 "use client";
 
 import Image from "next/image";
-import { useMemo, useRef, useState } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { load } from "@cashfreepayments/cashfree-js";
 import {
   AlertCircle,
+  CalendarClock,
+  Check,
   CheckCircle2,
+  Clock,
   CreditCard,
+  Eye,
+  EyeOff,
   FileText,
+  Flame,
   Info,
   Loader2,
   Lock,
@@ -16,17 +24,24 @@ import {
   ShieldCheck,
   Trash2,
   UploadCloud,
+  Users,
+  X,
 } from "lucide-react";
 import {
   BRANCH_OPTIONS,
-  INTERNSHIP_COURSE_OPTIONS,
+  DEFAULT_INTERNSHIP_COURSE,
+  DEFAULT_INTERNSHIP_COURSE_LABEL,
   PROGRAM_CONFIG,
   TECHNICAL_SKILL_OPTIONS,
 } from "@/config/program";
+import type { PublicRegistrationStatus } from "@/lib/registration-cycles";
 import {
+  evaluatePasswordChecks,
   isValidUpiUtr,
   MISSING_RESUME_ERROR,
   MISSING_SCREENSHOT_ERROR,
+  validateConfirmPassword,
+  validatePassword,
   validateRegistrationFields,
   validateResumeMeta,
   validateScreenshotMeta,
@@ -39,7 +54,7 @@ const INITIAL_FORM: RegistrationPayload = {
   student_name: "",
   college_name: "",
   branch: "",
-  internship_course: "",
+  internship_course: DEFAULT_INTERNSHIP_COURSE,
   mobile: "",
   email: "",
   linkedin_url: "",
@@ -65,11 +80,38 @@ function getFileExtensionLabel(filename: string): string {
   return ext || "FILE";
 }
 
+function formatCountdownParts(targetIso: string | null, nowMs: number | null) {
+  if (!targetIso || nowMs === null) return null;
+  const targetMs = new Date(targetIso).getTime();
+  if (Number.isNaN(targetMs)) return null;
+  const diff = Math.max(0, targetMs - nowMs);
+  const totalSeconds = Math.floor(diff / 1000);
+  const days = Math.floor(totalSeconds / 86400);
+  const hours = Math.floor((totalSeconds % 86400) / 3600);
+  const minutes = Math.floor((totalSeconds % 3600) / 60);
+  const seconds = totalSeconds % 60;
+  return {
+    expired: diff === 0,
+    days,
+    hours,
+    minutes,
+    seconds,
+  };
+}
+
 export function RegistrationForm({
   cashfreeEnabled = false,
+  initialRegistrationStatus,
 }: {
   cashfreeEnabled?: boolean;
+  initialRegistrationStatus: PublicRegistrationStatus;
 }) {
+  const [regStatus, setRegStatus] = useState<PublicRegistrationStatus>(
+    initialRegistrationStatus
+  );
+  const [nowMs, setNowMs] = useState<number | null>(null);
+  const autoReopenTriggeredRef = useRef<string | null>(null);
+
   const [form, setForm] = useState<RegistrationPayload>(INITIAL_FORM);
   const [branchSelection, setBranchSelection] = useState<string>("");
   const [customBranch, setCustomBranch] = useState<string>("");
@@ -80,6 +122,18 @@ export function RegistrationForm({
 
   // Payment method controlled by backend env (ENABLE_CASHFREE_PAYMENT)
   const useCashfree = cashfreeEnabled;
+
+  // Password creation state
+  const [password, setPassword] = useState<string>("");
+  const [confirmPassword, setConfirmPassword] = useState<string>("");
+  const [passwordTouched, setPasswordTouched] = useState(false);
+  const [confirmPasswordTouched, setConfirmPasswordTouched] = useState(false);
+  const [showPassword, setShowPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
+  const [serverPasswordError, setServerPasswordError] = useState<string | null>(null);
+  const [serverConfirmPasswordError, setServerConfirmPasswordError] = useState<
+    string | null
+  >(null);
 
   // Resume state (mandatory for both methods)
   const [resumeFile, setResumeFile] = useState<File | null>(null);
@@ -102,13 +156,82 @@ export function RegistrationForm({
 
   const resumeInputRef = useRef<HTMLInputElement>(null);
   const screenshotInputRef = useRef<HTMLInputElement>(null);
+  const router = useRouter();
   const latestCheckedValueRef = useRef<Partial<Record<UniqueFieldKey, string>>>(
     {}
   );
 
+  useEffect(() => {
+    if (!manualSuccessMessage) return;
+    const timer = window.setTimeout(() => {
+      router.push("/student/login?registered=1");
+    }, 2200);
+    return () => window.clearTimeout(timer);
+  }, [manualSuccessMessage, router]);
+
+  const refreshRegistrationStatus = useCallback(async () => {
+    try {
+      const res = await fetch("/api/registration-status", { cache: "no-store" });
+      if (!res.ok) return;
+      const body = (await res.json()) as PublicRegistrationStatus;
+      if (body && typeof body.maxLimit === "number") {
+        setRegStatus(body);
+      }
+    } catch {
+      // Keep current status cleanly on transient polling errors
+    }
+  }, []);
+
+  // Poll seat availability cleanly so UI reflects concurrent registrations
+  useEffect(() => {
+    void refreshRegistrationStatus();
+    const poll = window.setInterval(() => {
+      void refreshRegistrationStatus();
+    }, 15000);
+    return () => window.clearInterval(poll);
+  }, [refreshRegistrationStatus]);
+
+  // Countdown tick & automatic IST reopening when nextOpenAt arrives
+  useEffect(() => {
+    if (regStatus.isOpen || !regStatus.nextOpenAt) {
+      setNowMs(null);
+      return;
+    }
+
+    setNowMs(Date.now());
+    const tick = window.setInterval(() => {
+      const current = Date.now();
+      setNowMs(current);
+      const targetMs = new Date(regStatus.nextOpenAt!).getTime();
+      if (
+        !Number.isNaN(targetMs) &&
+        current >= targetMs &&
+        autoReopenTriggeredRef.current !== regStatus.nextOpenAt
+      ) {
+        autoReopenTriggeredRef.current = regStatus.nextOpenAt;
+        void refreshRegistrationStatus();
+      }
+    }, 1000);
+
+    return () => window.clearInterval(tick);
+  }, [regStatus.isOpen, regStatus.nextOpenAt, refreshRegistrationStatus]);
+
   const fieldErrors: ValidationErrors = useMemo(
     () => validateRegistrationFields(form),
     [form]
+  );
+
+  const passwordEval = useMemo(
+    () => evaluatePasswordChecks(password),
+    [password]
+  );
+  const passwordValidationError = useMemo(
+    () => validatePassword(password) ?? undefined,
+    [password]
+  );
+  const confirmValidationError = useMemo(
+    () => validateConfirmPassword(password, confirmPassword) ?? undefined,
+    [password, confirmPassword]
   );
 
   const utrValidationError = useMemo(() => {
@@ -119,6 +242,10 @@ export function RegistrationForm({
     (utrTouched && utrValidationError) || duplicateErrors.upi_utr || undefined;
 
   const hasValidFields = Object.keys(fieldErrors).length === 0;
+  const hasValidPassword =
+    passwordEval.isValid &&
+    confirmPassword === password &&
+    confirmPassword.length > 0;
   const hasValidResume =
     resumeFile !== null && validateResumeMeta(resumeFile) === null;
   const hasValidScreenshot =
@@ -127,6 +254,7 @@ export function RegistrationForm({
 
   const canSubmitManual =
     hasValidFields &&
+    hasValidPassword &&
     hasValidResume &&
     hasValidScreenshot &&
     hasValidUtr &&
@@ -345,9 +473,13 @@ export function RegistrationForm({
       github_url: true,
       technical_skills: true,
     });
+    setPasswordTouched(true);
+    setConfirmPasswordTouched(true);
     setUtrTouched(true);
 
     const currentFieldErrors = validateRegistrationFields(form);
+    const pwErr = validatePassword(password);
+    const confirmPwErr = validateConfirmPassword(password, confirmPassword);
     const resumeErr = validateResumeMeta(resumeFile);
     if (resumeErr) setResumeError(resumeErr);
 
@@ -360,6 +492,8 @@ export function RegistrationForm({
 
     if (
       Object.keys(currentFieldErrors).length > 0 ||
+      pwErr ||
+      confirmPwErr ||
       resumeErr ||
       !resumeFile ||
       (!useCashfree && (screenshotErr || !screenshotFile || Boolean(utrValidationError)))
@@ -423,6 +557,8 @@ export function RegistrationForm({
       data.append("internship_course", form.internship_course);
       data.append("mobile", form.mobile.trim());
       data.append("email", form.email.trim());
+      data.append("password", password);
+      data.append("confirm_password", confirmPassword);
       data.append("linkedin_url", form.linkedin_url.trim());
       data.append("github_url", form.github_url.trim());
       data.append("technical_skills", JSON.stringify(form.technical_skills));
@@ -446,6 +582,8 @@ export function RegistrationForm({
         message?: string;
         studentId?: string;
         id?: string;
+        registrationClosed?: boolean;
+        registrationStatusData?: PublicRegistrationStatus | null;
         fieldErrors?: ValidationErrors;
       } = {};
       try {
@@ -454,12 +592,20 @@ export function RegistrationForm({
         regBody = {};
       }
 
+      if (regBody.registrationStatusData) {
+        setRegStatus(regBody.registrationStatusData);
+      }
+
       if (!regRes.ok) {
         if (regRes.status === 413) {
           setServerError(
             "Uploaded files exceed the server payload limit. Please use smaller files and try again."
           );
           return;
+        }
+
+        if (regBody.registrationClosed) {
+          void refreshRegistrationStatus();
         }
 
         if (regBody.fieldErrors) {
@@ -484,6 +630,12 @@ export function RegistrationForm({
           if (regBody.fieldErrors.screenshot) {
             setScreenshotError(regBody.fieldErrors.screenshot);
           }
+          if (regBody.fieldErrors.password) {
+            setServerPasswordError(regBody.fieldErrors.password);
+          }
+          if (regBody.fieldErrors.confirm_password) {
+            setServerConfirmPasswordError(regBody.fieldErrors.confirm_password);
+          }
         }
 
         setServerError(
@@ -497,9 +649,17 @@ export function RegistrationForm({
       if (!useCashfree) {
         setManualSuccessMessage(
           regBody.message ||
-            "Registration submitted successfully. Your payment is pending verification. You will be notified once your payment is verified."
+            "Registration Successful! Your registration has been submitted successfully. Please sign in to your student account to check your payment verification and enrollment status."
         );
         setForm(INITIAL_FORM);
+        setPassword("");
+        setConfirmPassword("");
+        setPasswordTouched(false);
+        setConfirmPasswordTouched(false);
+        setShowPassword(false);
+        setShowConfirmPassword(false);
+        setServerPasswordError(null);
+        setServerConfirmPasswordError(null);
         setBranchSelection("");
         setCustomBranch("");
         setTouched({});
@@ -515,6 +675,7 @@ export function RegistrationForm({
         setUpiUtr("");
         setUtrTouched(false);
         if (screenshotInputRef.current) screenshotInputRef.current.value = "";
+        void refreshRegistrationStatus();
         return;
       }
 
@@ -583,14 +744,25 @@ export function RegistrationForm({
 
   if (manualSuccessMessage) {
     return (
-      <div className="rounded-3xl border border-amber-400/35 bg-amber-950/20 p-8 text-center shadow-xl">
-        <CheckCircle2 className="mx-auto h-14 w-14 text-amber-300" />
+      <div className="rounded-3xl border border-emerald-400/35 bg-emerald-950/20 p-8 text-center shadow-xl">
+        <CheckCircle2 className="mx-auto h-14 w-14 text-emerald-400" />
         <h2 className="mt-4 text-2xl font-bold text-white">
-          Registration Submitted
+          Registration Successful!
         </h2>
-        <p className="mx-auto mt-2 max-w-lg text-base text-amber-100">
+        <p className="mx-auto mt-2 max-w-lg text-base text-slate-100">
           {manualSuccessMessage}
         </p>
+        <p className="mt-3 text-xs font-medium text-amber-300">
+          Redirecting you to Student Sign In...
+        </p>
+        <div className="mt-6 flex justify-center">
+          <Link
+            href="/student/login?registered=1"
+            className="inline-flex items-center justify-center rounded-full bg-gradient-to-r from-amber-300 via-yellow-400 to-amber-500 px-6 py-3 text-sm font-semibold text-slate-950 shadow-[0_0_24px_rgba(250,204,21,0.28)] transition hover:brightness-105"
+          >
+            Sign In to Your Student Account
+          </Link>
+        </div>
         <p className="mt-4 text-xs text-slate-400">
           For any queries, contact {PROGRAM_CONFIG.contact.phone} or{" "}
           {PROGRAM_CONFIG.contact.email}.
@@ -609,6 +781,30 @@ export function RegistrationForm({
   const githubError = getFieldError("github_url");
   const skillsError = getFieldError("technical_skills");
 
+  const passwordError =
+    ((passwordTouched || password.length > 0) && passwordValidationError) ||
+    serverPasswordError ||
+    undefined;
+  const confirmPasswordError =
+    ((confirmPasswordTouched || confirmPassword.length > 0) &&
+      confirmValidationError) ||
+    serverConfirmPasswordError ||
+    undefined;
+  const passwordsMatch =
+    confirmPassword.length > 0 && confirmPassword === password && !confirmValidationError;
+
+  const passwordRequirements = [
+    { label: "Minimum 8 characters", met: passwordEval.minLength },
+    { label: "At least one uppercase letter (A–Z)", met: passwordEval.hasUppercase },
+    { label: "At least one lowercase letter (a–z)", met: passwordEval.hasLowercase },
+    { label: "At least one numeric digit (0–9)", met: passwordEval.hasDigit },
+    {
+      label: "At least one special character (@, #, $, %, &, !, etc.)",
+      met: passwordEval.hasSpecial,
+    },
+    { label: "No whitespace allowed", met: passwordEval.noWhitespace },
+  ];
+
   const isLiveTestMode =
     process.env.NEXT_PUBLIC_LIVE_PAYMENT_TEST_MODE === "true";
   const cashfreeModeLabel = isLiveTestMode
@@ -617,8 +813,182 @@ export function RegistrationForm({
       ? "Live Checkout"
       : "Sandbox Mode";
 
+  const filledPercentage = Math.min(
+    100,
+    Math.round((regStatus.registeredCount / Math.max(1, regStatus.maxLimit)) * 100)
+  );
+  const countdown = formatCountdownParts(regStatus.nextOpenAt, nowMs);
+
+  if (!regStatus.isOpen) {
+    return (
+      <div className="mx-auto max-w-3xl rounded-3xl border border-amber-400/25 bg-[#0b1120]/95 p-7 text-center shadow-[0_24px_60px_-24px_rgba(0,0,0,0.9)] transition-all duration-300 sm:p-10">
+        <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-2xl border border-rose-400/35 bg-rose-500/10 text-rose-300">
+          <Lock className="h-8 w-8" />
+        </div>
+
+        <p className="mt-4 font-mono text-xs font-semibold uppercase tracking-[0.22em] text-amber-300">
+          {regStatus.cycleName} · First Come, First Serve
+        </p>
+        <h2
+          className="mt-2 bg-gradient-to-b from-white to-slate-300 bg-clip-text text-2xl font-bold text-transparent sm:text-4xl"
+          style={{ fontFamily: "var(--font-display)" }}
+        >
+          Registration Closed
+        </h2>
+
+        <p className="mx-auto mt-4 max-w-xl text-base font-medium text-slate-100 sm:text-lg">
+          {regStatus.isFull
+            ? `All ${regStatus.maxLimit} seats for the current training batch have been filled.`
+            : "Registration for the current training batch is currently closed."}
+        </p>
+        <p className="mx-auto mt-2 max-w-xl text-sm leading-relaxed text-slate-300 sm:text-base">
+          Thank you for your overwhelming response and interest in Perfionix AI.
+        </p>
+
+        {/* Live Seat Summary Pill */}
+        <div className="mx-auto mt-6 inline-flex flex-wrap items-center justify-center gap-4 rounded-2xl border border-white/10 bg-slate-950/75 px-5 py-3 text-xs text-slate-300">
+          <span>
+            Total Seats: <strong className="text-white">{regStatus.maxLimit}</strong>
+          </span>
+          <span className="h-3.5 w-px bg-white/15" />
+          <span>
+            Registered: <strong className="text-amber-300">{regStatus.registeredCount}</strong>
+          </span>
+          <span className="h-3.5 w-px bg-white/15" />
+          <span>
+            Available: <strong className="text-rose-400">{regStatus.availableSeats}</strong>
+          </span>
+        </div>
+
+        {/* Next Registration Opening (IST) + Countdown */}
+        <div className="mt-8 rounded-2xl border border-cyan-400/25 bg-cyan-950/20 p-5 sm:p-6">
+          {regStatus.nextOpenAt && regStatus.nextOpenAtIst ? (
+            <>
+              <div className="flex items-center justify-center gap-2 text-xs font-semibold uppercase tracking-wider text-cyan-300">
+                <CalendarClock className="h-4 w-4" />
+                <span>Next Registration Opens On</span>
+              </div>
+              <p className="mt-2 text-base font-bold text-white sm:text-lg">
+                Next Registration Opens On: {regStatus.nextOpenAtIst}
+              </p>
+
+              {countdown ? (
+                <div
+                  className="mx-auto mt-5 grid max-w-md grid-cols-4 gap-2.5 sm:gap-3"
+                  aria-label="Countdown to next registration opening"
+                >
+                  {[
+                    { label: "Days", value: countdown.days },
+                    { label: "Hours", value: countdown.hours },
+                    { label: "Mins", value: countdown.minutes },
+                    { label: "Secs", value: countdown.seconds },
+                  ].map((unit) => (
+                    <div
+                      key={unit.label}
+                      className="rounded-xl border border-white/12 bg-slate-950/90 px-2 py-3"
+                    >
+                      <p className="font-mono text-2xl font-bold text-amber-300 sm:text-3xl">
+                        {String(unit.value).padStart(2, "0")}
+                      </p>
+                      <p className="mt-1 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                        {unit.label}
+                      </p>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <p className="mt-3 text-xs text-slate-400">
+                  Calculating live IST countdown...
+                </p>
+              )}
+            </>
+          ) : (
+            <div className="flex flex-col items-center gap-2 text-sm text-slate-200">
+              <Clock className="h-5 w-5 text-amber-300" />
+              <p className="font-medium">
+                Next registration date will be announced soon.
+              </p>
+            </div>
+          )}
+        </div>
+      </div>
+    );
+  }
+
   return (
-    <form onSubmit={handleSubmit} noValidate className="space-y-8">
+    <div className="space-y-8 transition-all duration-300">
+      {/* Live Seat Availability Bar (FCFS) */}
+      <div className="rounded-3xl border border-slate-800 bg-[#0b1120]/95 p-5 shadow-lg sm:p-6">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-300/35 bg-amber-300/12 px-3 py-1 text-xs font-semibold uppercase tracking-wider text-amber-300">
+              <Users className="h-3.5 w-3.5" />
+              <span>First Come, First Serve</span>
+            </span>
+            <span className="text-xs font-medium text-slate-400">
+              {regStatus.cycleName} · Live Seat Availability
+            </span>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-4 text-xs sm:text-sm">
+            <span className="text-slate-300">
+              Total Seats:{" "}
+              <strong className="font-bold text-white">{regStatus.maxLimit}</strong>
+            </span>
+            <span className="text-slate-300">
+              Registered Students:{" "}
+              <strong className="font-bold text-cyan-300">
+                {regStatus.registeredCount}
+              </strong>
+            </span>
+            <span className="text-slate-300">
+              Available Seats:{" "}
+              <strong
+                className={`font-bold ${
+                  regStatus.availableSeats <= 3
+                    ? "text-amber-300"
+                    : "text-emerald-400"
+                }`}
+              >
+                {regStatus.availableSeats}
+              </strong>
+            </span>
+          </div>
+        </div>
+
+        {/* Seat Availability Progress Bar */}
+        <div
+          className="mt-4 h-2.5 w-full overflow-hidden rounded-full bg-slate-900 ring-1 ring-white/10"
+          role="progressbar"
+          aria-valuenow={regStatus.registeredCount}
+          aria-valuemin={0}
+          aria-valuemax={regStatus.maxLimit}
+          aria-label="Seat availability progress"
+        >
+          <div
+            style={{ width: `${filledPercentage}%` }}
+            className={`h-full rounded-full transition-all duration-500 ${
+              regStatus.availableSeats <= 3
+                ? "bg-gradient-to-r from-amber-400 via-orange-400 to-rose-400"
+                : "bg-gradient-to-r from-emerald-400 via-cyan-400 to-amber-300"
+            }`}
+          />
+        </div>
+
+        {regStatus.lowSeatWarning ? (
+          <div
+            role="status"
+            className="mt-3.5 flex items-center gap-2 rounded-2xl border border-amber-400/40 bg-amber-400/12 px-4 py-2.5 text-xs font-semibold text-amber-200 sm:text-sm"
+          >
+            <Flame className="h-4 w-4 shrink-0 text-amber-300" />
+            <span>
+              Hurry! Only a few seats remaining. Register now to secure your spot.
+            </span>
+          </div>
+        ) : null}
+      </div>
+
+      <form onSubmit={handleSubmit} noValidate className="space-y-8">
       <div className="grid gap-8 lg:grid-cols-12">
         {/* Left: Student Details + Mandatory Resume Upload */}
         <div className="space-y-5 rounded-3xl border border-slate-800 bg-[#0b1120]/95 p-6 sm:p-8 lg:col-span-7">
@@ -646,114 +1016,34 @@ export function RegistrationForm({
             ) : null}
           </div>
 
-          {/* 2. College Name */}
+          {/* 2. Mobile Number */}
           <div>
-            <label htmlFor="college_name" className="block text-sm font-medium text-slate-200">
-              2. College Name <span className="text-rose-400">*</span>
+            <label htmlFor="mobile" className="block text-sm font-medium text-slate-200">
+              2. Mobile Number <span className="text-rose-400">*</span>
             </label>
             <input
-              id="college_name"
-              name="college_name"
-              type="text"
+              id="mobile"
+              name="mobile"
+              type="tel"
+              inputMode="numeric"
+              maxLength={10}
               required
-              value={form.college_name}
-              onChange={(e) => handleFieldChange("college_name", e.target.value)}
-              onBlur={() => handleBlur("college_name")}
-              placeholder="e.g. XYZ Institute of Technology"
-              aria-invalid={Boolean(collegeError)}
-              className={inputClass(Boolean(collegeError))}
+              value={form.mobile}
+              onChange={(e) => handleFieldChange("mobile", e.target.value)}
+              onBlur={() => handleBlur("mobile")}
+              placeholder="10-digit mobile"
+              aria-invalid={Boolean(mobileError)}
+              className={inputClass(Boolean(mobileError))}
             />
-            {collegeError ? (
-              <p className="mt-1 text-xs text-rose-400">{collegeError}</p>
+            {mobileError ? (
+              <p className="mt-1 text-xs text-rose-400">{mobileError}</p>
             ) : null}
           </div>
 
-          {/* 3. Branch & 4. Mobile */}
-          <div className="grid gap-4 sm:grid-cols-2">
-            <div>
-              <label htmlFor="branch" className="block text-sm font-medium text-slate-200">
-                3. Branch <span className="text-rose-400">*</span>
-              </label>
-              <select
-                id="branch"
-                name="branch"
-                required
-                value={branchSelection}
-                onChange={(e) => {
-                  const val = e.target.value;
-                  setBranchSelection(val);
-                  if (val === "Other") {
-                    handleFieldChange("branch", customBranch);
-                  } else {
-                    handleFieldChange("branch", val);
-                  }
-                }}
-                onBlur={() => handleBlur("branch")}
-                aria-invalid={Boolean(branchError)}
-                className={inputClass(Boolean(branchError))}
-              >
-                <option value="">Select branch</option>
-                {BRANCH_OPTIONS.map((b) => (
-                  <option key={b} value={b}>
-                    {b}
-                  </option>
-                ))}
-              </select>
-              {branchSelection === "Other" ? (
-                <input
-                  id="custom_branch"
-                  name="custom_branch"
-                  type="text"
-                  required
-                  value={customBranch}
-                  onChange={(e) => {
-                    const val = e.target.value;
-                    setCustomBranch(val);
-                    handleFieldChange("branch", val);
-                  }}
-                  onBlur={() => handleBlur("branch")}
-                  placeholder="Enter your branch (e.g. Mechanical, Civil, BCA)"
-                  aria-invalid={Boolean(branchError)}
-                  className={`mt-2.5 w-full rounded-xl border bg-slate-950/90 px-4 py-2.5 text-sm text-white placeholder-slate-500 focus:outline-none ${
-                    branchError
-                      ? "border-rose-500 focus:border-rose-400"
-                      : "border-slate-700 focus:border-cyan-400"
-                  }`}
-                />
-              ) : null}
-              {branchError ? (
-                <p className="mt-1 text-xs text-rose-400">{branchError}</p>
-              ) : null}
-            </div>
-
-            <div>
-              <label htmlFor="mobile" className="block text-sm font-medium text-slate-200">
-                4. Mobile Number <span className="text-rose-400">*</span>
-              </label>
-              <input
-                id="mobile"
-                name="mobile"
-                type="tel"
-                inputMode="numeric"
-                maxLength={10}
-                required
-                value={form.mobile}
-                onChange={(e) => handleFieldChange("mobile", e.target.value)}
-                onBlur={() => handleBlur("mobile")}
-                placeholder="10-digit mobile"
-                aria-invalid={Boolean(mobileError)}
-                className={inputClass(Boolean(mobileError))}
-              />
-              {mobileError ? (
-                <p className="mt-1 text-xs text-rose-400">{mobileError}</p>
-              ) : null}
-            </div>
-          </div>
-
-          {/* 5. Email */}
+          {/* 3. Email Address */}
           <div>
             <label htmlFor="email" className="block text-sm font-medium text-slate-200">
-              5. Email <span className="text-rose-400">*</span>
+              3. Email Address <span className="text-rose-400">*</span>
             </label>
             <input
               id="email"
@@ -772,10 +1062,264 @@ export function RegistrationForm({
             ) : null}
           </div>
 
-          {/* 6. LinkedIn URL */}
+          {/* 4. Create Password */}
+          <div>
+            <label htmlFor="password" className="block text-sm font-medium text-slate-200">
+              4. Create Password <span className="text-rose-400">*</span>
+            </label>
+            <div className="relative">
+              <input
+                id="password"
+                name="password"
+                type={showPassword ? "text" : "password"}
+                autoComplete="new-password"
+                required
+                value={password}
+                onChange={(e) => {
+                  setPassword(e.target.value);
+                  setServerPasswordError(null);
+                  setServerConfirmPasswordError(null);
+                  setServerError(null);
+                }}
+                onBlur={() => setPasswordTouched(true)}
+                placeholder="Create a strong password"
+                aria-invalid={Boolean(passwordError)}
+                className={`${inputClass(Boolean(passwordError))} pr-11`}
+              />
+              <button
+                type="button"
+                onClick={() => setShowPassword((prev) => !prev)}
+                aria-label={showPassword ? "Hide password" : "Show password"}
+                className="absolute right-3 top-1/2 mt-0.5 -translate-y-1/2 rounded-lg p-1 text-slate-400 transition hover:text-slate-200 focus:outline-none focus:ring-2 focus:ring-cyan-400/50"
+              >
+                {showPassword ? (
+                  <EyeOff className="h-4 w-4" />
+                ) : (
+                  <Eye className="h-4 w-4" />
+                )}
+              </button>
+            </div>
+            {passwordError ? (
+              <p className="mt-1 text-xs text-rose-400">{passwordError}</p>
+            ) : null}
+
+            {/* Real-Time Password Strength Indicator & Checklist */}
+            <div className="mt-2.5 rounded-2xl border border-slate-800 bg-slate-950/70 p-3.5">
+              <div className="flex items-center justify-between gap-2 text-xs">
+                <span className="font-medium text-slate-400">Password Strength</span>
+                <span
+                  className={`font-semibold ${
+                    password.length === 0
+                      ? "text-slate-500"
+                      : passwordEval.strength === "Strong"
+                        ? "text-emerald-400"
+                        : passwordEval.strength === "Medium"
+                          ? "text-amber-300"
+                          : "text-rose-400"
+                  }`}
+                >
+                  {password.length === 0 ? "Weak" : passwordEval.strength}
+                </span>
+              </div>
+              <div className="mt-2 grid grid-cols-3 gap-1.5" aria-hidden="true">
+                <div
+                  className={`h-1.5 rounded-full transition-colors ${
+                    password.length === 0
+                      ? "bg-slate-800"
+                      : passwordEval.strength === "Strong"
+                        ? "bg-emerald-400"
+                        : passwordEval.strength === "Medium"
+                          ? "bg-amber-400"
+                          : "bg-rose-500"
+                  }`}
+                />
+                <div
+                  className={`h-1.5 rounded-full transition-colors ${
+                    password.length === 0 || passwordEval.strength === "Weak"
+                      ? "bg-slate-800"
+                      : passwordEval.strength === "Strong"
+                        ? "bg-emerald-400"
+                        : "bg-amber-400"
+                  }`}
+                />
+                <div
+                  className={`h-1.5 rounded-full transition-colors ${
+                    passwordEval.strength === "Strong"
+                      ? "bg-emerald-400"
+                      : "bg-slate-800"
+                  }`}
+                />
+              </div>
+
+              <ul className="mt-3 grid gap-1.5 sm:grid-cols-2">
+                {passwordRequirements.map((req) => {
+                  const showFail =
+                    !req.met && (password.length > 0 || passwordTouched);
+                  return (
+                    <li
+                      key={req.label}
+                      className={`flex items-center gap-1.5 text-[11px] leading-snug ${
+                        req.met
+                          ? "text-emerald-400"
+                          : showFail
+                            ? "text-rose-400"
+                            : "text-slate-400"
+                      }`}
+                    >
+                      {req.met ? (
+                        <Check className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
+                      ) : showFail ? (
+                        <X className="h-3.5 w-3.5 shrink-0 text-rose-400" />
+                      ) : (
+                        <span
+                          aria-hidden="true"
+                          className="mx-1 inline-block h-1.5 w-1.5 shrink-0 rounded-full bg-slate-600"
+                        />
+                      )}
+                      <span>{req.label}</span>
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
+          </div>
+
+          {/* 5. Confirm Password */}
+          <div>
+            <label
+              htmlFor="confirm_password"
+              className="block text-sm font-medium text-slate-200"
+            >
+              5. Confirm Password <span className="text-rose-400">*</span>
+            </label>
+            <div className="relative">
+              <input
+                id="confirm_password"
+                name="confirm_password"
+                type={showConfirmPassword ? "text" : "password"}
+                autoComplete="new-password"
+                required
+                value={confirmPassword}
+                onChange={(e) => {
+                  setConfirmPassword(e.target.value);
+                  setServerConfirmPasswordError(null);
+                  setServerError(null);
+                }}
+                onBlur={() => setConfirmPasswordTouched(true)}
+                placeholder="Re-enter your password"
+                aria-invalid={Boolean(confirmPasswordError)}
+                className={`${inputClass(Boolean(confirmPasswordError))} pr-11`}
+              />
+              <button
+                type="button"
+                onClick={() => setShowConfirmPassword((prev) => !prev)}
+                aria-label={
+                  showConfirmPassword
+                    ? "Hide confirm password"
+                    : "Show confirm password"
+                }
+                className="absolute right-3 top-1/2 mt-0.5 -translate-y-1/2 rounded-lg p-1 text-slate-400 transition hover:text-slate-200 focus:outline-none focus:ring-2 focus:ring-cyan-400/50"
+              >
+                {showConfirmPassword ? (
+                  <EyeOff className="h-4 w-4" />
+                ) : (
+                  <Eye className="h-4 w-4" />
+                )}
+              </button>
+            </div>
+            {confirmPasswordError ? (
+              <p className="mt-1 text-xs text-rose-400">{confirmPasswordError}</p>
+            ) : passwordsMatch ? (
+              <p className="mt-1 flex items-center gap-1 text-xs text-emerald-400">
+                <Check className="h-3.5 w-3.5 shrink-0" />
+                <span>Passwords match</span>
+              </p>
+            ) : null}
+          </div>
+
+          {/* 6. College Name */}
+          <div>
+            <label htmlFor="college_name" className="block text-sm font-medium text-slate-200">
+              6. College Name <span className="text-rose-400">*</span>
+            </label>
+            <input
+              id="college_name"
+              name="college_name"
+              type="text"
+              required
+              value={form.college_name}
+              onChange={(e) => handleFieldChange("college_name", e.target.value)}
+              onBlur={() => handleBlur("college_name")}
+              placeholder="e.g. XYZ Institute of Technology"
+              aria-invalid={Boolean(collegeError)}
+              className={inputClass(Boolean(collegeError))}
+            />
+            {collegeError ? (
+              <p className="mt-1 text-xs text-rose-400">{collegeError}</p>
+            ) : null}
+          </div>
+
+          {/* 7. Branch */}
+          <div>
+            <label htmlFor="branch" className="block text-sm font-medium text-slate-200">
+              7. Branch <span className="text-rose-400">*</span>
+            </label>
+            <select
+              id="branch"
+              name="branch"
+              required
+              value={branchSelection}
+              onChange={(e) => {
+                const val = e.target.value;
+                setBranchSelection(val);
+                if (val === "Other") {
+                  handleFieldChange("branch", customBranch);
+                } else {
+                  handleFieldChange("branch", val);
+                }
+              }}
+              onBlur={() => handleBlur("branch")}
+              aria-invalid={Boolean(branchError)}
+              className={inputClass(Boolean(branchError))}
+            >
+              <option value="">Select Branch</option>
+              {BRANCH_OPTIONS.map((b) => (
+                <option key={b} value={b}>
+                  {b}
+                </option>
+              ))}
+            </select>
+            {branchSelection === "Other" ? (
+              <input
+                id="custom_branch"
+                name="custom_branch"
+                type="text"
+                required
+                value={customBranch}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setCustomBranch(val);
+                  handleFieldChange("branch", val);
+                }}
+                onBlur={() => handleBlur("branch")}
+                placeholder="Enter your branch (e.g. Mechanical, Civil, BCA)"
+                aria-invalid={Boolean(branchError)}
+                className={`mt-2.5 w-full rounded-xl border bg-slate-950/90 px-4 py-2.5 text-sm text-white placeholder-slate-500 focus:outline-none ${
+                  branchError
+                    ? "border-rose-500 focus:border-rose-400"
+                    : "border-slate-700 focus:border-cyan-400"
+                }`}
+              />
+            ) : null}
+            {branchError ? (
+              <p className="mt-1 text-xs text-rose-400">{branchError}</p>
+            ) : null}
+          </div>
+
+          {/* 8. LinkedIn URL */}
           <div>
             <label htmlFor="linkedin_url" className="block text-sm font-medium text-slate-200">
-              6. LinkedIn URL{" "}
+              8. LinkedIn URL{" "}
               <span className="text-xs font-normal text-slate-400">(Optional)</span>
             </label>
             <input
@@ -794,10 +1338,10 @@ export function RegistrationForm({
             ) : null}
           </div>
 
-          {/* 7. GitHub URL */}
+          {/* 9. GitHub URL */}
           <div>
             <label htmlFor="github_url" className="block text-sm font-medium text-slate-200">
-              7. GitHub URL{" "}
+              9. GitHub URL{" "}
               <span className="text-xs font-normal text-slate-400">(Optional)</span>
             </label>
             <input
@@ -816,10 +1360,10 @@ export function RegistrationForm({
             ) : null}
           </div>
 
-          {/* 8. Technical Skills */}
+          {/* 10. Technical Skills */}
           <div>
             <span className="block text-sm font-medium text-slate-200">
-              8. Technical Skills (select at least 1) <span className="text-rose-400">*</span>
+              10. Technical Skills (select at least 1) <span className="text-rose-400">*</span>
             </span>
             <div className="mt-2 flex flex-wrap gap-2">
               {TECHNICAL_SKILL_OPTIONS.map((skill) => {
@@ -848,40 +1392,32 @@ export function RegistrationForm({
             ) : null}
           </div>
 
-          {/* 9. Course for Internship */}
+          {/* 11. Course for Internship (Read-only fixed AI/ML) */}
           <div>
             <label
-              htmlFor="internship_course"
+              htmlFor="internship_course_display"
               className="block text-sm font-medium text-slate-200"
             >
-              9. Course for Internship <span className="text-rose-400">*</span>
+              11. Course for Internship <span className="text-rose-400">*</span>
             </label>
-            <select
-              id="internship_course"
-              name="internship_course"
-              required
-              value={form.internship_course}
-              onChange={(e) => handleFieldChange("internship_course", e.target.value)}
-              onBlur={() => handleBlur("internship_course")}
-              aria-invalid={Boolean(courseError)}
-              className={inputClass(Boolean(courseError))}
-            >
-              <option value="">Select course for internship</option>
-              {INTERNSHIP_COURSE_OPTIONS.map((course) => (
-                <option key={course} value={course}>
-                  {course}
-                </option>
-              ))}
-            </select>
+            <input
+              id="internship_course_display"
+              type="text"
+              readOnly
+              aria-readonly="true"
+              value={DEFAULT_INTERNSHIP_COURSE_LABEL}
+              className="mt-1.5 w-full cursor-not-allowed rounded-xl border border-slate-700/80 bg-slate-950/75 px-4 py-2.5 text-sm font-medium text-slate-200 focus:border-slate-600 focus:outline-none"
+            />
+            <input type="hidden" name="internship_course" value={form.internship_course} />
             {courseError ? (
               <p className="mt-1 text-xs text-rose-400">{courseError}</p>
             ) : null}
           </div>
 
-          {/* 10. Upload Resume* */}
+          {/* 12. Upload Resume* */}
           <div>
             <label htmlFor="resume" className="block text-sm font-medium text-slate-200">
-              10. Upload Resume <span className="text-rose-400">*</span>
+              12. Upload Resume <span className="text-rose-400">*</span>
             </label>
             <p className="mt-0.5 text-xs text-slate-400">
               Mandatory · PDF, DOC, or DOCX · Maximum 5 MB
@@ -1318,5 +1854,6 @@ export function RegistrationForm({
         </div>
       </div>
     </form>
+    </div>
   );
 }

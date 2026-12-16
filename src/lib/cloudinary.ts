@@ -71,9 +71,12 @@ function extractCloudinaryImageInfo(url: string): {
   }
 }
 
-export async function storePaymentScreenshot(
+async function storePrivateImage(
   buffer: Buffer,
-  mimeType: ImageMimeType
+  mimeType: ImageMimeType,
+  cloudinaryFolder: string,
+  localDirName: string,
+  localRoutePrefix: string
 ): Promise<string> {
   const ext =
     mimeType === "image/png"
@@ -87,7 +90,7 @@ export async function storePaymentScreenshot(
 
     const dataUri = `data:${mimeType};base64,${buffer.toString("base64")}`;
     const result = await cloudinary.uploader.upload(dataUri, {
-      folder: "perfionix/payment-screenshots",
+      folder: cloudinaryFolder,
       resource_type: "image",
       type: "authenticated",
       public_id: `${Date.now()}-${crypto.randomUUID()}`,
@@ -103,11 +106,37 @@ export async function storePaymentScreenshot(
   }
 
   const filename = `${Date.now()}-${crypto.randomUUID()}.${ext}`;
-  const dir = path.join(process.cwd(), "storage", "screenshots");
+  const dir = path.join(process.cwd(), "storage", localDirName);
   await fs.mkdir(dir, { recursive: true });
   await fs.writeFile(path.join(dir, filename), buffer);
 
-  return `/api/admin/screenshots/${filename}`;
+  return `${localRoutePrefix}${filename}`;
+}
+
+export async function storePaymentScreenshot(
+  buffer: Buffer,
+  mimeType: ImageMimeType
+): Promise<string> {
+  return storePrivateImage(
+    buffer,
+    mimeType,
+    "perfionix/payment-screenshots",
+    "screenshots",
+    "/api/admin/screenshots/"
+  );
+}
+
+export async function storeDoubtScreenshot(
+  buffer: Buffer,
+  mimeType: ImageMimeType
+): Promise<string> {
+  return storePrivateImage(
+    buffer,
+    mimeType,
+    "perfionix/doubt-screenshots",
+    "doubt-screenshots",
+    "local-doubt://"
+  );
 }
 
 export async function fetchPaymentScreenshotBuffer(
@@ -123,6 +152,18 @@ export async function fetchPaymentScreenshotBuffer(
   if (screenshotUrl.startsWith("/api/admin/screenshots/")) {
     const safeName = path.basename(screenshotUrl);
     const filePath = path.join(process.cwd(), "storage", "screenshots", safeName);
+    const buffer = await fs.readFile(filePath);
+    const ext = path.extname(safeName).toLowerCase() || ".jpg";
+    return {
+      buffer,
+      ext: ext.startsWith(".") ? ext : `.${ext}`,
+      contentType: mimeForExt(ext),
+    };
+  }
+
+  if (screenshotUrl.startsWith("local-doubt://")) {
+    const safeName = path.basename(screenshotUrl.slice("local-doubt://".length));
+    const filePath = path.join(process.cwd(), "storage", "doubt-screenshots", safeName);
     const buffer = await fs.readFile(filePath);
     const ext = path.extname(safeName).toLowerCase() || ".jpg";
     return {

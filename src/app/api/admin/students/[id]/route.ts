@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getAdminSession } from "@/lib/auth";
 import { deletePaymentScreenshot, deleteResume } from "@/lib/cloudinary";
 import { prisma } from "@/lib/prisma";
+import { reconcileCycleStateTx, runCycleTransaction } from "@/lib/registration-cycles";
 import {
   findStudentDuplicates,
   mapPrismaUniqueError,
@@ -12,7 +13,7 @@ import {
   isValidCollegeName,
   isValidEmail,
   isValidIndianMobile,
-  isValidInternshipCourse,
+  isValidLegacyInternshipCourse,
   isValidPlatformUrl,
   isValidStudentName,
   normalizeEmail,
@@ -84,7 +85,7 @@ export async function PATCH(
     }
     if (
       internship_course !== null
-        ? !isValidInternshipCourse(internship_course)
+        ? !isValidLegacyInternshipCourse(internship_course)
         : existingStudent.internship_course !== null
     ) {
       fieldErrors.internship_course = "Please select a valid internship course.";
@@ -142,7 +143,21 @@ export async function PATCH(
         github_url: normalizedUnique.github_url,
         technical_skills,
       },
-      include: {
+      select: {
+        id: true,
+        student_name: true,
+        college_name: true,
+        branch: true,
+        internship_course: true,
+        mobile: true,
+        email: true,
+        linkedin_url: true,
+        github_url: true,
+        technical_skills: true,
+        resume_url: true,
+        resume_filename: true,
+        registration_status: true,
+        created_at: true,
         payments: {
           orderBy: { uploaded_at: "desc" },
           take: 1,
@@ -197,6 +212,9 @@ export async function DELETE(
         payments: {
           select: { screenshot_url: true },
         },
+        doubts: {
+          select: { screenshot_url: true },
+        },
       },
     });
 
@@ -204,10 +222,14 @@ export async function DELETE(
       return NextResponse.json({ error: "Student not found." }, { status: 404 });
     }
 
-    await prisma.student.delete({ where: { id } });
+    await runCycleTransaction(async (tx) => {
+      await tx.student.delete({ where: { id } });
+      await reconcileCycleStateTx(tx, new Date());
+    });
 
     await Promise.all([
       ...student.payments.map((p) => deletePaymentScreenshot(p.screenshot_url)),
+      ...student.doubts.map((d) => deletePaymentScreenshot(d.screenshot_url)),
       deleteResume(student.resume_url),
     ]);
 

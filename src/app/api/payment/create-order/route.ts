@@ -16,6 +16,12 @@ import { verifyOrderWithCashfree } from "@/lib/payment-reconcile";
 import { SUCCESS_PAYMENT_STATUSES } from "@/lib/payment-status";
 import { prisma } from "@/lib/prisma";
 import {
+  countOccupiedSeatsInCycle,
+  getReservationExpiryDate,
+  reconcileCycleStateTx,
+  runCycleTransaction,
+} from "@/lib/registration-cycles";
+import {
   validateRegistrationFields,
   type RegistrationPayload,
 } from "@/lib/validation";
@@ -97,6 +103,7 @@ export async function POST(request: NextRequest) {
     };
     const fieldErrors = validateRegistrationFields(regPayload, {
       allowEmptyInternshipCourse: student.internship_course === null,
+      allowLegacyInternshipCourse: true,
     });
     if (Object.keys(fieldErrors).length > 0 || !student.resume_url) {
       return NextResponse.json(
@@ -203,18 +210,82 @@ export async function POST(request: NextRequest) {
       }
     }
 
+    // Ensure active cycle has an open / reserved seat before creating a new Cashfree order
+    const seatCheck = await runCycleTransaction(async (tx) => {
+      const now = new Date();
+      const snapshot = await reconcileCycleStateTx(tx, now);
+
+      if (snapshot.cycle.manually_closed) {
+        return {
+          allowed: false as const,
+          error: "Registration is currently closed.",
+        };
+      }
+
+      const otherOccupied = await countOccupiedSeatsInCycle(
+        tx,
+        snapshot.cycle.id,
+        now,
+        student.id
+      );
+
+      if (otherOccupied.occupiedCount >= snapshot.cycle.max_limit) {
+        return {
+          allowed: false as const,
+          error: `All ${snapshot.cycle.max_limit} seats for the current training batch have been filled. Payment cannot be initiated.`,
+        };
+      }
+
+      await tx.student.update({
+        where: { id: student.id },
+        data: {
+          cycle_id: student.cycle_id ?? snapshot.cycle.id,
+          seat_reserved_until: isTestPayment ? null : getReservationExpiryDate(now),
+        },
+      });
+
+      if (!isTestPayment && otherOccupied.occupiedCount + 1 >= snapshot.cycle.max_limit) {
+        await tx.registrationCycle.update({
+          where: { id: snapshot.cycle.id },
+          data: {
+            is_open: false,
+            closed_at: snapshot.cycle.closed_at ?? now,
+          },
+        });
+      }
+
+      return { allowed: true as const };
+    });
+
+    if (!seatCheck.allowed) {
+      return NextResponse.json({ error: seatCheck.error }, { status: 409 });
+    }
+
     const orderId = generateCashfreeOrderId();
     const origin = request.nextUrl.origin;
 
-    const cfOrder = await createCashfreeOrder({
-      orderId,
-      amount: authoritativeAmount,
-      customerId: student.id,
-      customerName: student.student_name,
-      customerEmail: student.email,
-      customerPhone: student.mobile,
-      requestOrigin: origin,
-    });
+    let cfOrder;
+    try {
+      cfOrder = await createCashfreeOrder({
+        orderId,
+        amount: authoritativeAmount,
+        customerId: student.id,
+        customerName: student.student_name,
+        customerEmail: student.email,
+        customerPhone: student.mobile,
+        requestOrigin: origin,
+      });
+    } catch (cfError) {
+      // Release temporary reservation immediately if Cashfree order creation fails
+      await runCycleTransaction(async (tx) => {
+        await tx.student.update({
+          where: { id: student.id },
+          data: { seat_reserved_until: null },
+        });
+        await reconcileCycleStateTx(tx, new Date());
+      }).catch(() => {});
+      throw cfError;
+    }
 
     await prisma.payment.create({
       data: {

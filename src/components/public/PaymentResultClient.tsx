@@ -251,13 +251,13 @@ export function PaymentResultClient({
         <div className="text-center">
           <CheckCircle2 className="mx-auto h-14 w-14 text-emerald-400" />
           <p className="mt-4 text-xs font-semibold uppercase tracking-[0.2em] text-emerald-300">
-            {isTest ? "Live Test Payment Verified" : "Registration Confirmed"}
+            {isTest ? "Live Test Payment Verified" : "Payment Received · Awaiting Admin Approval"}
           </p>
           <h1
             className="mt-1.5 text-3xl font-bold text-white"
             style={{ fontFamily: "var(--font-display)" }}
           >
-            Payment Successful
+            {isTest ? "Payment Successful" : "Registration Successful"}
           </h1>
           <p className="mt-2 text-sm text-slate-300">
             {isTest ? (
@@ -269,8 +269,9 @@ export function PaymentResultClient({
               </>
             ) : (
               <>
-                Thank you, <strong className="text-white">{data.studentName}</strong>. Your
-                seat for {PROGRAM_CONFIG.title} is confirmed.
+                Registration Successful, <strong className="text-white">{data.studentName}</strong>!
+                Your payment has been received and submitted for admin verification. Please sign
+                in to your student account to track your verification and enrollment status.
               </>
             )}
           </p>
@@ -314,16 +315,16 @@ export function PaymentResultClient({
 
         <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
           <Link
-            href="/"
+            href="/student/login?registered=1"
             className="rounded-full bg-gradient-to-r from-amber-300 via-yellow-400 to-amber-500 px-6 py-3 text-sm font-semibold text-slate-950 hover:brightness-105"
           >
-            Back to Home
+            Sign In to Student Portal
           </Link>
           <Link
-            href="/modules"
+            href="/"
             className="rounded-full border border-white/15 bg-white/[0.04] px-6 py-3 text-sm font-medium text-slate-200 hover:bg-white/[0.08]"
           >
-            Explore Curriculum
+            Back to Home
           </Link>
         </div>
       </div>

@@ -139,11 +139,13 @@ export const BRANCH_OPTIONS = [
   "Other",
 ] as const;
 
-export const INTERNSHIP_COURSE_OPTIONS = [
-  "AIML",
-  "Data Analytics",
-  "Data Science",
-] as const;
+export const DEFAULT_INTERNSHIP_COURSE = "AI/ML";
+export const DEFAULT_INTERNSHIP_COURSE_LABEL =
+  "AI/ML (Artificial Intelligence & Machine Learning)";
+
+export const INTERNSHIP_COURSE_OPTIONS: readonly string[] = [
+  DEFAULT_INTERNSHIP_COURSE,
+];
 
 export const TECHNICAL_SKILL_OPTIONS = [
   "Python",

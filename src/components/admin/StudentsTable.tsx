@@ -30,6 +30,7 @@ import {
   ScreenshotModal,
   type PaymentRecordForModal,
 } from "@/components/admin/ScreenshotModal";
+import { useAutoRefresh } from "@/hooks/useAutoRefresh";
 import {
   formatPaymentChannelLabel,
   formatPaymentStatusLabel,
@@ -88,6 +89,7 @@ export function StudentsTable() {
   const [branch, setBranch] = useState("");
   const [channel, setChannel] = useState("");
   const [status, setStatus] = useState("");
+  const [cycleId, setCycleId] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [selectedProof, setSelectedProof] = useState<PaymentRecordForModal | null>(null);
@@ -103,9 +105,11 @@ export function StudentsTable() {
   const [deleteTarget, setDeleteTarget] = useState<DeleteTargetSummary | null>(null);
   const [deleting, setDeleting] = useState(false);
 
-  const fetchStudents = useCallback(async () => {
-    setLoading(true);
-    setError(null);
+  const fetchStudents = useCallback(async (silent = false) => {
+    if (!silent) {
+      setLoading(true);
+      setError(null);
+    }
     try {
       const qs = new URLSearchParams({
         page: String(page),
@@ -116,8 +120,11 @@ export function StudentsTable() {
       if (branch) qs.set("branch", branch);
       if (channel) qs.set("channel", channel);
       if (status) qs.set("status", status);
+      if (cycleId) qs.set("cycleId", cycleId);
 
-      const res = await fetch(`/api/admin/students?${qs.toString()}`);
+      const res = await fetch(`/api/admin/students?${qs.toString()}`, {
+        cache: "no-store",
+      });
       if (!res.ok) throw new Error("Failed to load students");
       const data = await res.json();
       setStudents(data.students);
@@ -125,19 +132,44 @@ export function StudentsTable() {
       setTotalPages(data.totalPages);
       setColleges(data.colleges || []);
       setBranches(data.branches || []);
-      setSelectedIds([]);
+      if (!silent) {
+        setSelectedIds([]);
+      }
     } catch {
-      setError("Could not load registered students.");
+      if (!silent) {
+        setError("Could not load registered students.");
+      }
     } finally {
-      setLoading(false);
+      if (!silent) {
+        setLoading(false);
+      }
     }
-  }, [page, search, college, branch, channel, status]);
+  }, [page, search, college, branch, channel, status, cycleId]);
 
   useEffect(() => {
-    fetchStudents();
+    const params = new URLSearchParams(window.location.search);
+    const paramCycleId = params.get("cycleId")?.trim() || "";
+    if (paramCycleId) {
+      setCycleId(paramCycleId);
+    }
+  }, []);
+
+  useEffect(() => {
+    void fetchStudents(false);
   }, [fetchStudents]);
 
-  const hasFilters = Boolean(search || college || branch || channel || status);
+  const refreshStudentsSilently = useCallback(
+    () => fetchStudents(true),
+    [fetchStudents]
+  );
+
+  useAutoRefresh(
+    refreshStudentsSilently,
+    6000,
+    !editingStudent && !rejectTarget && !deleteTarget && selectedIds.length === 0 && !actionId
+  );
+
+  const hasFilters = Boolean(search || college || branch || channel || status || cycleId);
 
   const exportUrl = (() => {
     const qs = new URLSearchParams();
@@ -364,6 +396,7 @@ export function StudentsTable() {
                 setBranch("");
                 setChannel("");
                 setStatus("");
+                setCycleId("");
                 setPage(1);
               }}
               className="inline-flex items-center gap-1.5 rounded-xl border border-white/10 bg-white/[0.04] px-3 py-2 text-xs font-medium text-slate-300 hover:bg-white/[0.08]"

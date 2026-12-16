@@ -27,11 +27,12 @@ function buildPaymentWhere(
   }
 
   if (filter === "pending_verification" || status === "PENDING_VERIFICATION") {
-    where.status = { in: PENDING_VERIFICATION_STATUSES };
-  } else if (filter === "verified" || status === "VERIFIED") {
-    where.status = { in: VERIFIED_PAYMENT_STATUSES };
+    where.verification_status = "PENDING";
+    where.status = { notIn: FAILED_PAYMENT_STATUSES };
+  } else if (filter === "verified" || filter === "approved" || status === "VERIFIED" || status === "APPROVED") {
+    where.verification_status = "APPROVED";
   } else if (filter === "rejected" || status === "REJECTED") {
-    where.status = { in: REJECTED_PAYMENT_STATUSES };
+    where.verification_status = "REJECTED";
   } else if (filter === "failed" || status === "FAILED") {
     where.status = { in: FAILED_PAYMENT_STATUSES };
   } else if (filter === "success" || status === "Success") {
@@ -69,6 +70,7 @@ export async function GET(request: NextRequest) {
             {
               student: {
                 OR: [
+                  { id: { contains: search, mode: "insensitive" } },
                   { student_name: { contains: search, mode: "insensitive" } },
                   { email: { contains: search, mode: "insensitive" } },
                   { mobile: { contains: search } },
@@ -108,8 +110,20 @@ export async function GET(request: NextRequest) {
               mobile: true,
               college_name: true,
               branch: true,
+              internship_course: true,
               registration_status: true,
+              created_at: true,
             },
+          },
+          notifications: {
+            select: {
+              id: true,
+              event_type: true,
+              status: true,
+              created_at: true,
+            },
+            orderBy: { created_at: "desc" },
+            take: 1,
           },
         },
         orderBy: { created_at: "desc" },
@@ -124,29 +138,41 @@ export async function GET(request: NextRequest) {
         where: { ...searchWhere, payment_channel: "CASHFREE" },
       }),
       prisma.payment.count({
-        where: { ...searchWhere, status: { in: PENDING_VERIFICATION_STATUSES } },
+        where: {
+          ...searchWhere,
+          verification_status: "PENDING",
+          status: { notIn: FAILED_PAYMENT_STATUSES },
+        },
       }),
       prisma.payment.count({
-        where: { ...searchWhere, status: { in: VERIFIED_PAYMENT_STATUSES } },
+        where: { ...searchWhere, verification_status: "APPROVED" },
       }),
       prisma.payment.count({
-        where: { ...searchWhere, status: { in: REJECTED_PAYMENT_STATUSES } },
+        where: { ...searchWhere, verification_status: "REJECTED" },
       }),
       prisma.payment.count({
         where: { ...searchWhere, status: { in: FAILED_PAYMENT_STATUSES } },
       }),
       prisma.payment.aggregate({
-        where: { status: { in: SUCCESS_PAYMENT_STATUSES } },
+        where: { verification_status: "APPROVED", is_test_payment: false },
         _sum: { amount: true },
       }),
       prisma.payment.count({
-        where: { status: { in: SUCCESS_PAYMENT_STATUSES } },
+        where: { verification_status: "APPROVED" },
       }),
       prisma.payment.count({
-        where: { status: { in: ALL_PENDING_STATUSES } },
+        where: {
+          verification_status: "PENDING",
+          status: { notIn: FAILED_PAYMENT_STATUSES },
+        },
       }),
       prisma.payment.count({
-        where: { status: { in: ALL_FAILED_OR_REJECTED_STATUSES } },
+        where: {
+          OR: [
+            { verification_status: "REJECTED" },
+            { status: { in: FAILED_PAYMENT_STATUSES } },
+          ],
+        },
       }),
     ]);
 

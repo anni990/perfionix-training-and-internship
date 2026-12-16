@@ -22,6 +22,7 @@ import {
   ScreenshotModal,
   type PaymentRecordForModal,
 } from "@/components/admin/ScreenshotModal";
+import { useAutoRefresh } from "@/hooks/useAutoRefresh";
 import {
   formatPaymentChannelLabel,
   formatPaymentStatusLabel,
@@ -71,16 +72,20 @@ export function PaymentsTable() {
   const [loading, setLoading] = useState(true);
   const [actionId, setActionId] = useState<string | null>(null);
   const [selectedProof, setSelectedProof] = useState<PaymentRecordForModal | null>(null);
+  const [approveTarget, setApproveTarget] = useState<PaymentRecordForModal | null>(null);
   const [rejectTarget, setRejectTarget] = useState<PaymentRecordForModal | null>(null);
   const [rejectReason, setRejectReason] = useState("");
+  const [statusNotice, setStatusNotice] = useState<string | null>(null);
   const [deleteStudentId, setDeleteStudentId] = useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<DeleteTargetSummary | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const fetchPayments = useCallback(async () => {
-    setLoading(true);
-    setError(null);
+  const fetchPayments = useCallback(async (silent = false) => {
+    if (!silent) {
+      setLoading(true);
+      setError(null);
+    }
     try {
       const qs = new URLSearchParams({
         page: String(page),
@@ -91,7 +96,9 @@ export function PaymentsTable() {
       }
       if (search.trim()) qs.set("search", search.trim());
 
-      const res = await fetch(`/api/admin/payments?${qs.toString()}`);
+      const res = await fetch(`/api/admin/payments?${qs.toString()}`, {
+        cache: "no-store",
+      });
       if (!res.ok) throw new Error("Failed");
       const data = await res.json();
       setPayments(data.payments);
@@ -100,42 +107,66 @@ export function PaymentsTable() {
       if (data.counts) setCounts(data.counts);
       if (data.summary) setSummary(data.summary);
     } catch {
-      setError("Could not load payment records.");
+      if (!silent) {
+        setError("Could not load payment records.");
+      }
     } finally {
-      setLoading(false);
+      if (!silent) {
+        setLoading(false);
+      }
     }
   }, [page, activeFilter, search]);
 
   useEffect(() => {
-    fetchPayments();
+    void fetchPayments(false);
   }, [fetchPayments]);
+
+  const refreshPaymentsSilently = useCallback(
+    () => fetchPayments(true),
+    [fetchPayments]
+  );
+
+  useAutoRefresh(
+    refreshPaymentsSilently,
+    5000,
+    !approveTarget && !rejectTarget && !deleteTarget && !actionId
+  );
 
   const handleAction = async (
     paymentId: string,
     action: "verify" | "reject",
     reason?: string
   ) => {
+    if (actionId) return;
     setActionId(paymentId);
     setError(null);
+    setStatusNotice(null);
     try {
       const res = await fetch(`/api/admin/payments/${paymentId}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action, reject_reason: reason }),
+        body: JSON.stringify({
+          action: action === "verify" ? "approve" : "reject",
+          reject_reason: reason,
+        }),
       });
       if (!res.ok) {
         const err = await res.json();
         throw new Error(err.error || "Update failed");
       }
-      const { payment } = await res.json();
+      const { payment, notificationPrepared } = await res.json();
       const normalized = { ...payment, amount: Number(payment.amount) };
       setPayments((prev) => prev.map((p) => (p.id === normalized.id ? normalized : p)));
       if (selectedProof?.id === normalized.id) {
         setSelectedProof(normalized);
       }
+      setApproveTarget(null);
       setRejectTarget(null);
       setRejectReason("");
-      fetchPayments();
+      setStatusNotice(
+        `Verification updated to ${normalized.verification_status}. Notification template logged (${notificationPrepared?.event_type || "EVENT"} · status: NOT_SENT; automated email sending is disabled).`
+      );
+      await fetchPayments();
     } catch (e) {
       setError(e instanceof Error ? e.message : "Could not update payment status.");
     } finally {
@@ -181,15 +212,15 @@ export function PaymentsTable() {
 
   const tabs: { value: string; label: string; count: number }[] = [
     { value: "all", label: "All Payments", count: counts.all },
-    { value: "manual_qr", label: "Manual QR Payments", count: counts.manual_qr },
-    { value: "cashfree", label: "Cashfree Payments", count: counts.cashfree },
     {
       value: "pending_verification",
       label: "Pending Verification",
       count: counts.pending_verification,
     },
-    { value: "verified", label: "Verified Payments", count: counts.verified },
+    { value: "verified", label: "Approved Payments", count: counts.verified },
     { value: "rejected", label: "Rejected Payments", count: counts.rejected },
+    { value: "manual_qr", label: "Manual QR Payments", count: counts.manual_qr },
+    { value: "cashfree", label: "Cashfree Payments", count: counts.cashfree },
     { value: "failed", label: "Failed Payments", count: counts.failed },
   ];
 
@@ -285,6 +316,12 @@ export function PaymentsTable() {
         </div>
       </div>
 
+      {statusNotice ? (
+        <p className="rounded-xl border border-emerald-500/35 bg-emerald-950/25 p-3 text-xs text-emerald-200">
+          {statusNotice}
+        </p>
+      ) : null}
+
       {error ? (
         <p className="rounded-xl border border-rose-500/40 bg-rose-950/30 p-3 text-sm text-rose-200">
           {error}
@@ -303,27 +340,37 @@ export function PaymentsTable() {
           </p>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[1220px] text-left text-sm">
+            <table className="w-full min-w-[1340px] text-left text-sm">
               <thead className="border-b border-white/10 bg-[#090a0f]/70 text-xs uppercase tracking-wider text-slate-400">
                 <tr>
-                  <th className="px-4 py-3.5">Student</th>
-                  <th className="px-4 py-3.5">Payment Method</th>
+                  <th className="px-4 py-3.5">Student & Registration</th>
+                  <th className="px-4 py-3.5">Method</th>
                   <th className="px-4 py-3.5">Amount</th>
                   <th className="px-4 py-3.5">Transaction ID / UTR</th>
-                  <th className="px-4 py-3.5">Payment Date</th>
-                  <th className="px-4 py-3.5">Status</th>
-                  <th className="px-4 py-3.5">Screenshot</th>
+                  <th className="px-4 py-3.5">Dates</th>
+                  <th className="px-4 py-3.5">Verification Status</th>
+                  <th className="px-4 py-3.5">Proof</th>
                   <th className="px-4 py-3.5 text-right">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-white/[0.06]">
                 {payments.map((p) => {
                   const isManual = p.payment_channel === "MANUAL_QR";
+                  const canManageVerification =
+                    isManual || isConfirmedPaymentStatus(p.status);
                   const displayDate = p.completed_at || p.created_at || p.uploaded_at;
+                  const regDate = p.student.created_at;
                   const reasonText = p.failure_reason || p.reject_reason;
-                  const isVerified = isConfirmedPaymentStatus(p.status);
-                  const isRejected =
-                    p.status === "REJECTED" || p.status === "Rejected";
+                  const verStatus = p.verification_status || "PENDING";
+                  const isApproved = verStatus === "APPROVED";
+                  const isRejected = verStatus === "REJECTED";
+                  const latestNotif = p.notifications?.[0];
+
+                  const verBadgeClass = isApproved
+                    ? "border-emerald-400/35 bg-emerald-400/15 text-emerald-300"
+                    : isRejected
+                      ? "border-rose-400/35 bg-rose-400/15 text-rose-300"
+                      : "border-amber-400/35 bg-amber-400/15 text-amber-300";
 
                   return (
                     <tr key={p.id} className="transition-colors hover:bg-white/[0.02]">
@@ -331,7 +378,10 @@ export function PaymentsTable() {
                         <p className="font-medium text-white">{p.student.student_name}</p>
                         <p className="text-xs text-slate-400">{p.student.email}</p>
                         <p className="text-[11px] text-slate-500">
-                          {p.student.mobile} · {p.student.college_name} ({p.student.branch})
+                          {p.student.mobile} · {p.student.internship_course || "AI/ML"} ({p.student.branch})
+                        </p>
+                        <p className="mt-0.5 font-mono text-[10px] text-slate-500">
+                          Reg ID: {p.student.id}
                         </p>
                       </td>
                       <td className="px-4 py-3.5">
@@ -371,7 +421,12 @@ export function PaymentsTable() {
                         )}
                       </td>
                       <td className="px-4 py-3.5 text-xs text-slate-400">
-                        <p>{new Date(displayDate).toLocaleString()}</p>
+                        {regDate ? (
+                          <p className="text-[11px] text-slate-500">
+                            Reg: {new Date(regDate).toLocaleDateString("en-IN")}
+                          </p>
+                        ) : null}
+                        <p>Pay: {new Date(displayDate).toLocaleString("en-IN")}</p>
                         {p.verified_by ? (
                           <p className="mt-0.5 text-[10px] text-slate-500">
                             By {p.verified_by}
@@ -379,17 +434,31 @@ export function PaymentsTable() {
                         ) : null}
                       </td>
                       <td className="px-4 py-3.5">
-                        <div className="flex flex-wrap items-center gap-1.5">
+                        <div className="flex flex-col items-start gap-1">
                           <span
-                            className={`inline-block rounded-full border px-2.5 py-0.5 text-xs font-semibold ${paymentStatusBadgeClass(
+                            className={`inline-block rounded-full border px-2.5 py-0.5 text-xs font-semibold ${verBadgeClass}`}
+                          >
+                            {verStatus === "APPROVED"
+                              ? "Approved"
+                              : verStatus === "REJECTED"
+                                ? "Rejected"
+                                : "Pending Verification"}
+                          </span>
+                          <span
+                            className={`inline-block rounded-full border px-2 py-0.5 text-[10px] font-medium ${paymentStatusBadgeClass(
                               p.status
                             )}`}
                           >
-                            {formatPaymentStatusLabel(p.status)}
+                            Txn: {formatPaymentStatusLabel(p.status)}
                           </span>
                           {p.is_test_payment ? (
                             <span className="inline-block rounded-full border border-cyan-400/35 bg-cyan-400/15 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-cyan-200">
                               Test
+                            </span>
+                          ) : null}
+                          {latestNotif ? (
+                            <span className="text-[10px] text-slate-500">
+                              Template: {latestNotif.event_type} ({latestNotif.status})
                             </span>
                           ) : null}
                         </div>
@@ -403,45 +472,42 @@ export function PaymentsTable() {
                         ) : null}
                       </td>
                       <td className="px-4 py-3.5">
-                        {isManual && p.screenshot_url ? (
-                          <div className="flex items-center gap-1.5">
-                            <button
-                              type="button"
-                              onClick={() => setSelectedProof(p)}
-                              className="inline-flex items-center gap-1 rounded-lg border border-white/15 bg-[#090a0f] px-2.5 py-1.5 text-xs font-medium text-amber-300 hover:border-amber-300/50"
-                            >
-                              <Eye className="h-3.5 w-3.5" />
-                              <span>View Screenshot</span>
-                            </button>
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => setSelectedProof(p)}
+                            className="inline-flex items-center gap-1 rounded-lg border border-white/15 bg-[#090a0f] px-2.5 py-1.5 text-xs font-medium text-amber-300 hover:border-amber-300/50"
+                          >
+                            <Eye className="h-3.5 w-3.5" />
+                            <span>View Proof</span>
+                          </button>
+                          {isManual && p.screenshot_url ? (
                             <a
                               href={`/api/admin/payments/${p.id}/screenshot?download=1`}
                               title="Download payment screenshot"
-                              className="inline-flex items-center gap-1 rounded-lg border border-white/15 bg-[#090a0f] px-2.5 py-1.5 text-xs font-medium text-slate-200 hover:border-cyan-300/50 hover:text-cyan-200"
+                              className="inline-flex items-center gap-1 rounded-lg border border-white/15 bg-[#090a0f] px-2 py-1.5 text-xs font-medium text-slate-200 hover:border-cyan-300/50 hover:text-cyan-200"
                             >
                               <Download className="h-3.5 w-3.5" />
-                              <span>Download</span>
                             </a>
-                          </div>
-                        ) : (
-                          <span className="text-xs text-slate-500">—</span>
-                        )}
+                          ) : null}
+                        </div>
                       </td>
                       <td className="px-4 py-3.5 text-right">
                         <div className="inline-flex items-center justify-end gap-2">
-                          {isManual ? (
+                          {canManageVerification ? (
                             <>
                               <button
                                 type="button"
-                                disabled={actionId === p.id || isVerified}
-                                onClick={() => handleAction(p.id, "verify")}
+                                disabled={actionId !== null || isApproved}
+                                onClick={() => setApproveTarget(p)}
                                 className="inline-flex items-center gap-1 rounded-lg bg-emerald-500/20 px-2.5 py-1.5 text-xs font-semibold text-emerald-300 ring-1 ring-emerald-400/40 hover:bg-emerald-500/30 disabled:opacity-40"
                               >
                                 <Check className="h-3.5 w-3.5" />
-                                <span>Verify Payment</span>
+                                <span>Approve Payment</span>
                               </button>
                               <button
                                 type="button"
-                                disabled={actionId === p.id || isRejected}
+                                disabled={actionId !== null || isRejected}
                                 onClick={() => {
                                   setRejectTarget(p);
                                   setRejectReason(p.reject_reason || "");
@@ -502,13 +568,59 @@ export function PaymentsTable() {
         payment={selectedProof}
         onClose={() => setSelectedProof(null)}
         busy={Boolean(selectedProof && actionId === selectedProof.id)}
-        onApprove={(id) => handleAction(id, "verify")}
+        onApprove={(id) => {
+          const found = payments.find((item) => item.id === id) ?? selectedProof;
+          if (found) setApproveTarget(found);
+        }}
         onReject={(p) => {
           setRejectTarget(p);
           setRejectReason(p.reject_reason || "");
         }}
         onDeleteStudent={promptDeleteStudent}
       />
+
+      {approveTarget ? (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-[60] flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
+        >
+          <div className="w-full max-w-md rounded-2xl border border-emerald-500/35 bg-[#0e1118] p-6 shadow-2xl">
+            <h3 className="text-lg font-bold text-white">
+              Confirm Payment Approval
+            </h3>
+            <p className="mt-2 text-sm text-slate-300">
+              Are you sure you want to approve payment for{" "}
+              <strong className="text-white">{approveTarget.student.student_name}</strong>?
+              This unlocks their Student Training Dashboard immediately.
+            </p>
+            <div className="mt-4 space-y-1.5 rounded-xl border border-white/10 bg-[#090a0f] p-3 text-xs text-slate-300">
+              <p>Registration ID: <span className="font-mono text-white">{approveTarget.student.id}</span></p>
+              <p>Amount: <strong className="text-emerald-300">₹{Number(approveTarget.amount).toLocaleString("en-IN")}</strong></p>
+              <p>Method: {formatPaymentChannelLabel(approveTarget.payment_channel)}</p>
+            </div>
+            <div className="mt-5 flex justify-end gap-2">
+              <button
+                type="button"
+                disabled={actionId === approveTarget.id}
+                onClick={() => setApproveTarget(null)}
+                className="rounded-xl border border-white/10 bg-white/[0.04] px-4 py-2 text-sm text-slate-300"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={actionId === approveTarget.id}
+                onClick={() => handleAction(approveTarget.id, "verify")}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-500 px-4 py-2 text-sm font-semibold text-slate-950 hover:bg-emerald-400 disabled:opacity-50"
+              >
+                <Check className="h-4 w-4" />
+                <span>{actionId === approveTarget.id ? "Approving..." : "Approve Payment"}</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
 
       <DeleteStudentModal
         target={deleteTarget}
@@ -554,7 +666,7 @@ export function PaymentsTable() {
               </button>
               <button
                 type="button"
-                disabled={actionId === rejectTarget.id}
+                disabled={actionId === rejectTarget.id || rejectReason.trim().length < 3}
                 onClick={() => handleAction(rejectTarget.id, "reject", rejectReason)}
                 className="rounded-xl bg-rose-500 px-4 py-2 text-sm font-semibold text-white hover:bg-rose-400 disabled:opacity-50"
               >

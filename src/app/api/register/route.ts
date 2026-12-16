@@ -1,4 +1,6 @@
+import bcrypt from "bcryptjs";
 import { NextRequest, NextResponse } from "next/server";
+import { DEFAULT_INTERNSHIP_COURSE } from "@/config/program";
 import {
   deletePaymentScreenshot,
   deleteResume,
@@ -17,6 +19,14 @@ import {
 } from "@/lib/payment-status";
 import { prisma } from "@/lib/prisma";
 import {
+  buildPublicRegistrationStatus,
+  countOccupiedSeatsInCycle,
+  getPublicRegistrationStatus,
+  getReservationExpiryDate,
+  reconcileCycleStateTx,
+  runCycleTransaction,
+} from "@/lib/registration-cycles";
+import {
   findStudentDuplicates,
   mapPrismaUniqueError,
   normalizeUniqueStudentValues,
@@ -33,12 +43,21 @@ import {
   normalizeEmail,
   normalizeMobile,
   normalizeUpiUtr,
+  validateConfirmPassword,
+  validatePassword,
   validateRegistrationFields,
   validateResumeMeta,
   validateScreenshotMeta,
   validateUpiUtr,
 } from "@/lib/validation";
 import { Prisma } from "@prisma/client";
+
+class RegistrationClosedError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "RegistrationClosedError";
+  }
+}
 
 export async function POST(request: NextRequest) {
   let uploadedResumeUrl: string | null = null;
@@ -95,7 +114,9 @@ export async function POST(request: NextRequest) {
       student_name: String(formData.get("student_name") ?? "").trim(),
       college_name: String(formData.get("college_name") ?? "").trim(),
       branch: String(formData.get("branch") ?? "").trim(),
-      internship_course: String(formData.get("internship_course") ?? "").trim(),
+      internship_course:
+        String(formData.get("internship_course") ?? "").trim() ||
+        DEFAULT_INTERNSHIP_COURSE,
       mobile: normalizeMobile(String(formData.get("mobile") ?? "")),
       email: normalizeEmail(String(formData.get("email") ?? "")),
       linkedin_url: String(formData.get("linkedin_url") ?? "").trim(),
@@ -103,7 +124,25 @@ export async function POST(request: NextRequest) {
       technical_skills: parsedSkills,
     };
 
+    const rawPasswordEntry = formData.get("password");
+    const rawConfirmEntry = formData.get("confirm_password");
+    const rawPassword = typeof rawPasswordEntry === "string" ? rawPasswordEntry : "";
+    const rawConfirmPassword =
+      typeof rawConfirmEntry === "string" ? rawConfirmEntry : "";
+
     const fieldErrors = validateRegistrationFields(payload);
+
+    const passwordErr = validatePassword(rawPassword);
+    if (passwordErr) {
+      fieldErrors.password = passwordErr;
+    }
+    const confirmPasswordErr = validateConfirmPassword(
+      rawPassword,
+      rawConfirmPassword
+    );
+    if (confirmPasswordErr) {
+      fieldErrors.confirm_password = confirmPasswordErr;
+    }
 
     if (paymentChannel === "MANUAL_QR") {
       const utrErr = validateUpiUtr(rawUtr);
@@ -287,6 +326,30 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    // Pre-flight FCFS capacity & open check before uploading files to Cloudinary
+    const preflightStatus = await getPublicRegistrationStatus();
+    const existingHasActiveReservation =
+      canResumeExisting &&
+      matchedStudents[0].cycle_id === preflightStatus.cycleId &&
+      matchedStudents[0].seat_reserved_until !== null &&
+      matchedStudents[0].seat_reserved_until.getTime() > Date.now();
+
+    if (
+      preflightStatus.manuallyClosed ||
+      (!preflightStatus.isOpen && !existingHasActiveReservation)
+    ) {
+      return NextResponse.json(
+        {
+          error: preflightStatus.isFull
+            ? `Registration is closed. All ${preflightStatus.maxLimit} seats for the current training batch have been filled.`
+            : "Registration is currently closed.",
+          registrationClosed: true,
+          registrationStatusData: preflightStatus,
+        },
+        { status: 409 }
+      );
+    }
+
     const [storedResume, storedScreenshotUrl] = await Promise.all([
       storeResume(resumeBuffer, {
         mimeType: detectedResume.mimeType,
@@ -301,52 +364,74 @@ export async function POST(request: NextRequest) {
     uploadedResumeUrl = storedResume.url;
     uploadedScreenshotUrl = storedScreenshotUrl;
 
+    const passwordHash = await bcrypt.hash(rawPassword, 12);
+
     const effectiveCheckout = getEffectiveCheckoutAmount();
     const manualFeeInr = getConfiguredProgramFeeInr();
 
-    if (paymentChannel === "MANUAL_QR") {
-      const result = await prisma.$transaction(async (tx) => {
-        let student;
-        let previousResumeUrl: string | null = null;
+    const studentWriteData = {
+      student_name: payload.student_name,
+      college_name: payload.college_name,
+      branch: payload.branch,
+      internship_course: payload.internship_course,
+      password_hash: passwordHash,
+      mobile: normalizedUnique.mobile!,
+      email: normalizedUnique.email!,
+      linkedin_url: normalizedUnique.linkedin_url,
+      github_url: normalizedUnique.github_url,
+      technical_skills: payload.technical_skills,
+      resume_url: storedResume.url,
+      resume_filename: storedResume.filename,
+      registration_status: "Pending" as const,
+    };
 
-        if (canResumeExisting) {
-          previousResumeUrl = matchedStudents[0].resume_url;
-          student = await tx.student.update({
-            where: { id: matchedStudents[0].id },
-            data: {
-              student_name: payload.student_name,
-              college_name: payload.college_name,
-              branch: payload.branch,
-              internship_course: payload.internship_course,
-              mobile: normalizedUnique.mobile!,
-              email: normalizedUnique.email!,
-              linkedin_url: normalizedUnique.linkedin_url,
-              github_url: normalizedUnique.github_url,
-              technical_skills: payload.technical_skills,
-              resume_url: storedResume.url,
-              resume_filename: storedResume.filename,
-              registration_status: "Pending",
-            },
-          });
-        } else {
-          student = await tx.student.create({
-            data: {
-              student_name: payload.student_name,
-              college_name: payload.college_name,
-              branch: payload.branch,
-              internship_course: payload.internship_course,
-              mobile: normalizedUnique.mobile!,
-              email: normalizedUnique.email!,
-              linkedin_url: normalizedUnique.linkedin_url,
-              github_url: normalizedUnique.github_url,
-              technical_skills: payload.technical_skills,
-              resume_url: storedResume.url,
-              resume_filename: storedResume.filename,
-              registration_status: "Pending",
-            },
-          });
-        }
+    const result = await runCycleTransaction(async (tx) => {
+      const now = new Date();
+      const snapshot = await reconcileCycleStateTx(tx, now);
 
+      if (snapshot.cycle.manually_closed) {
+        throw new RegistrationClosedError("Registration is currently closed.");
+      }
+
+      const excludeId = canResumeExisting ? matchedStudents[0].id : undefined;
+      const otherOccupied = excludeId
+        ? await countOccupiedSeatsInCycle(tx, snapshot.cycle.id, now, excludeId)
+        : {
+            confirmedCount: snapshot.confirmedCount,
+            reservedCount: snapshot.reservedCount,
+            occupiedCount: snapshot.occupiedCount,
+          };
+
+      if (otherOccupied.occupiedCount >= snapshot.cycle.max_limit) {
+        throw new RegistrationClosedError(
+          `Registration is closed. All ${snapshot.cycle.max_limit} seats for the current training batch have been filled.`
+        );
+      }
+
+      const txStudentData = {
+        ...studentWriteData,
+        cycle_id: snapshot.cycle.id,
+        seat_reserved_until:
+          paymentChannel === "CASHFREE" ? getReservationExpiryDate(now) : null,
+      };
+
+      let student;
+      let previousResumeUrl: string | null = null;
+
+      if (canResumeExisting) {
+        previousResumeUrl = matchedStudents[0].resume_url;
+        student = await tx.student.update({
+          where: { id: matchedStudents[0].id },
+          data: txStudentData,
+        });
+      } else {
+        student = await tx.student.create({
+          data: txStudentData,
+        });
+      }
+
+      let paymentId: string | null = null;
+      if (paymentChannel === "MANUAL_QR") {
         const payment = await tx.payment.create({
           data: {
             student_id: student.id,
@@ -355,110 +440,77 @@ export async function POST(request: NextRequest) {
             amount: manualFeeInr,
             currency: "INR",
             status: "PENDING_VERIFICATION",
+            verification_status: "PENDING",
             is_test_payment: false,
             screenshot_url: storedScreenshotUrl,
             upi_utr: normalizedUtr,
           },
         });
-
-        return { student, payment, previousResumeUrl };
-      });
-
-      if (
-        result.previousResumeUrl &&
-        result.previousResumeUrl !== storedResume.url
-      ) {
-        await deleteResume(result.previousResumeUrl);
+        paymentId = payment.id;
       }
 
+      const afterOccupiedCount = otherOccupied.occupiedCount + 1;
+      const reachedLimit = afterOccupiedCount >= snapshot.cycle.max_limit;
+      const updatedCycle = reachedLimit
+        ? await tx.registrationCycle.update({
+            where: { id: snapshot.cycle.id },
+            data: {
+              is_open: false,
+              closed_at: snapshot.cycle.closed_at ?? now,
+            },
+          })
+        : snapshot.cycle;
+
+      const updatedStatus = buildPublicRegistrationStatus({
+        cycle: updatedCycle,
+        confirmedCount: otherOccupied.confirmedCount,
+        reservedCount: otherOccupied.reservedCount + 1,
+        occupiedCount: afterOccupiedCount,
+        availableSeats: Math.max(0, updatedCycle.max_limit - afterOccupiedCount),
+      });
+
+      return { student, paymentId, previousResumeUrl, updatedStatus };
+    });
+
+    if (
+      result.previousResumeUrl &&
+      result.previousResumeUrl !== storedResume.url
+    ) {
+      await deleteResume(result.previousResumeUrl);
+    }
+
+    if (paymentChannel === "MANUAL_QR") {
       return NextResponse.json(
         {
           id: result.student.id,
           studentId: result.student.id,
-          paymentId: result.payment.id,
+          paymentId: result.paymentId,
           paymentChannel: "MANUAL_QR",
           status: "PENDING_VERIFICATION",
+          registrationStatusData: result.updatedStatus,
           message:
-            "Registration submitted successfully. Your payment is pending verification. You will be notified once your payment is verified.",
+            "Registration Successful! Your registration has been submitted successfully. Please sign in to your student account to check your payment verification and enrollment status.",
         },
         { status: 201 }
       );
     }
 
-    // Cashfree path: save/resume student with Pending status & return studentId for order creation
-    if (canResumeExisting) {
-      const existingStudent = matchedStudents[0];
-      const previousResumeUrl = existingStudent.resume_url;
-
-      const updated = await prisma.student.update({
-        where: { id: existingStudent.id },
-        data: {
-          student_name: payload.student_name,
-          college_name: payload.college_name,
-          branch: payload.branch,
-          internship_course: payload.internship_course,
-          mobile: normalizedUnique.mobile!,
-          email: normalizedUnique.email!,
-          linkedin_url: normalizedUnique.linkedin_url,
-          github_url: normalizedUnique.github_url,
-          technical_skills: payload.technical_skills,
-          resume_url: storedResume.url,
-          resume_filename: storedResume.filename,
-          registration_status: "Pending",
-        },
-      });
-
-      if (previousResumeUrl && previousResumeUrl !== storedResume.url) {
-        await deleteResume(previousResumeUrl);
-      }
-
-      const response = NextResponse.json(
-        {
-          id: updated.id,
-          studentId: updated.id,
-          paymentChannel: "CASHFREE",
-          resumed: true,
-          registrationStatus: updated.registration_status,
-          feeInr: effectiveCheckout.amount,
-          message:
-            "Registration details saved. Proceed to payment to complete your enrollment.",
-        },
-        { status: 200 }
-      );
-      await attachCheckoutSessionCookie(response, request, updated.id);
-      return response;
-    }
-
-    const created = await prisma.student.create({
-      data: {
-        student_name: payload.student_name,
-        college_name: payload.college_name,
-        branch: payload.branch,
-        mobile: normalizedUnique.mobile!,
-        email: normalizedUnique.email!,
-        linkedin_url: normalizedUnique.linkedin_url,
-        github_url: normalizedUnique.github_url,
-        technical_skills: payload.technical_skills,
-        resume_url: storedResume.url,
-        resume_filename: storedResume.filename,
-        registration_status: "Pending",
-      },
-    });
-
     const response = NextResponse.json(
       {
-        id: created.id,
-        studentId: created.id,
+        id: result.student.id,
+        studentId: result.student.id,
         paymentChannel: "CASHFREE",
-        resumed: false,
-        registrationStatus: created.registration_status,
+        resumed: canResumeExisting,
+        registrationStatus: result.student.registration_status,
         feeInr: effectiveCheckout.amount,
-        message:
-          "Registration saved with pending payment status. Proceed to payment to confirm.",
+        registrationStatusData: result.updatedStatus,
+        message: canResumeExisting
+          ? "Registration details saved. Proceed to payment to complete your enrollment."
+          : "Registration saved with pending payment status. Proceed to payment to confirm.",
       },
-      { status: 201 }
+      { status: canResumeExisting ? 200 : 201 }
     );
-    await attachCheckoutSessionCookie(response, request, created.id);
+    await attachCheckoutSessionCookie(response, request, result.student.id);
     return response;
   } catch (error) {
     await Promise.all([
@@ -467,6 +519,18 @@ export async function POST(request: NextRequest) {
         ? deletePaymentScreenshot(uploadedScreenshotUrl)
         : Promise.resolve(),
     ]);
+
+    if (error instanceof RegistrationClosedError) {
+      const currentStatus = await getPublicRegistrationStatus().catch(() => null);
+      return NextResponse.json(
+        {
+          error: error.message,
+          registrationClosed: true,
+          registrationStatusData: currentStatus,
+        },
+        { status: 409 }
+      );
+    }
 
     if (
       error instanceof Prisma.PrismaClientKnownRequestError &&

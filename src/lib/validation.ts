@@ -1,4 +1,4 @@
-import { INTERNSHIP_COURSE_OPTIONS } from "../config/program";
+import { DEFAULT_INTERNSHIP_COURSE } from "../config/program";
 
 export const MAX_SCREENSHOT_BYTES = 5 * 1024 * 1024; // 5 MB
 export const ALLOWED_IMAGE_MIME_TYPES = [
@@ -54,8 +54,104 @@ export interface RegistrationPayload {
 }
 
 export type ValidationErrors = Partial<
-  Record<keyof RegistrationPayload | "screenshot" | "resume" | "upi_utr", string>
+  Record<
+    | keyof RegistrationPayload
+    | "screenshot"
+    | "resume"
+    | "upi_utr"
+    | "password"
+    | "confirm_password",
+    string
+  >
 >;
+
+export interface PasswordEvaluation {
+  minLength: boolean;
+  hasUppercase: boolean;
+  hasLowercase: boolean;
+  hasDigit: boolean;
+  hasSpecial: boolean;
+  noWhitespace: boolean;
+  isValid: boolean;
+  strength: "Weak" | "Medium" | "Strong";
+}
+
+export function evaluatePasswordChecks(password: string): PasswordEvaluation {
+  const minLength = password.length >= 8;
+  const hasUppercase = /[A-Z]/.test(password);
+  const hasLowercase = /[a-z]/.test(password);
+  const hasDigit = /[0-9]/.test(password);
+  const hasSpecial = /[^A-Za-z0-9\s]/.test(password);
+  const noWhitespace = password.length > 0 && !/\s/.test(password);
+
+  const coreMetCount = [
+    minLength,
+    hasUppercase,
+    hasLowercase,
+    hasDigit,
+    hasSpecial,
+  ].filter(Boolean).length;
+
+  const isValid = coreMetCount === 5 && noWhitespace;
+
+  let strength: "Weak" | "Medium" | "Strong" = "Weak";
+  if (password.length > 0 && !/\s/.test(password)) {
+    if (isValid) {
+      strength = "Strong";
+    } else if (coreMetCount >= 3) {
+      strength = "Medium";
+    }
+  }
+
+  return {
+    minLength,
+    hasUppercase,
+    hasLowercase,
+    hasDigit,
+    hasSpecial,
+    noWhitespace,
+    isValid,
+    strength,
+  };
+}
+
+export function validatePassword(password: string): string | null {
+  if (!password) {
+    return "Password is required.";
+  }
+  if (/\s/.test(password)) {
+    return "Password must not contain spaces or whitespace.";
+  }
+  if (password.length < 8) {
+    return "Password must be at least 8 characters long.";
+  }
+  if (!/[A-Z]/.test(password)) {
+    return "Password must include at least one uppercase letter (A-Z).";
+  }
+  if (!/[a-z]/.test(password)) {
+    return "Password must include at least one lowercase letter (a-z).";
+  }
+  if (!/[0-9]/.test(password)) {
+    return "Password must include at least one numeric digit (0-9).";
+  }
+  if (!/[^A-Za-z0-9\s]/.test(password)) {
+    return "Password must include at least one special character (e.g. @, #, $, %, &, !).";
+  }
+  return null;
+}
+
+export function validateConfirmPassword(
+  password: string,
+  confirmPassword: string
+): string | null {
+  if (!confirmPassword) {
+    return "Please confirm your password.";
+  }
+  if (confirmPassword !== password) {
+    return "Passwords do not match.";
+  }
+  return null;
+}
 
 export function normalizeUpiUtr(raw: string | null | undefined): string | null {
   const cleaned = (raw ?? "").trim().replace(/\s+/g, "").toUpperCase();
@@ -112,8 +208,17 @@ export function isValidBranch(value: string): boolean {
 }
 
 export function isValidInternshipCourse(value: string): boolean {
+  return value.trim() === DEFAULT_INTERNSHIP_COURSE;
+}
+
+export function isValidLegacyInternshipCourse(value: string): boolean {
   const trimmed = value.trim();
-  return (INTERNSHIP_COURSE_OPTIONS as readonly string[]).includes(trimmed);
+  return (
+    trimmed === DEFAULT_INTERNSHIP_COURSE ||
+    trimmed === "AIML" ||
+    trimmed === "Data Analytics" ||
+    trimmed === "Data Science"
+  );
 }
 
 export function isValidIndianMobile(value: string): boolean {
@@ -179,7 +284,7 @@ export function normalizeOptionalPlatformUrl(
 
 export function validateRegistrationFields(
   input: RegistrationPayload,
-  options?: { allowEmptyInternshipCourse?: boolean }
+  options?: { allowEmptyInternshipCourse?: boolean; allowLegacyInternshipCourse?: boolean }
 ): ValidationErrors {
   const errors: ValidationErrors = {};
 
@@ -197,9 +302,11 @@ export function validateRegistrationFields(
 
   if (
     !(options?.allowEmptyInternshipCourse && !input.internship_course.trim()) &&
-    !isValidInternshipCourse(input.internship_course)
+    !(options?.allowLegacyInternshipCourse
+      ? isValidLegacyInternshipCourse(input.internship_course)
+      : isValidInternshipCourse(input.internship_course))
   ) {
-    errors.internship_course = "Please select a course for internship.";
+    errors.internship_course = "Course for internship must be AI/ML (Artificial Intelligence & Machine Learning).";
   }
 
   if (!isValidIndianMobile(input.mobile)) {

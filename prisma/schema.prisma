@@ -33,12 +33,62 @@ enum PaymentStatus {
   PENDING
 }
 
+enum PaymentVerificationStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+enum SubmissionReviewStatus {
+  PENDING_REVIEW
+  GRADED
+  NEEDS_REVISION
+}
+
+enum DoubtStatus {
+  PENDING
+  RESOLVED
+}
+
+enum NotificationEventType {
+  PAYMENT_APPROVED
+  PAYMENT_REJECTED
+}
+
+enum NotificationDeliveryStatus {
+  NOT_SENT
+  READY
+  CANCELLED
+}
+
+model RegistrationCycle {
+  id              String    @id @default(cuid())
+  cycle_number    Int       @unique
+  name            String
+  max_limit       Int       @default(10)
+  is_open         Boolean   @default(true)
+  manually_closed Boolean   @default(false)
+  next_open_at    DateTime?
+  closed_at       DateTime?
+  created_at      DateTime  @default(now())
+  updated_at      DateTime  @updatedAt
+
+  students        Student[]
+  assignments     Assignment[]
+  doubts          MentorDoubt[]
+  meetings        TrainingMeeting[]
+
+  @@index([is_open])
+  @@index([cycle_number])
+}
+
 model Student {
   id                  String             @id @default(cuid())
   student_name        String
   college_name        String
   branch              String
   internship_course   String?
+  password_hash       String?
   mobile              String             @unique
   email               String             @unique
   linkedin_url        String?            @unique
@@ -47,9 +97,20 @@ model Student {
   resume_url          String?
   resume_filename     String?
   registration_status RegistrationStatus @default(Pending)
+  cycle_id            String?
+  seat_reserved_until DateTime?
   created_at          DateTime           @default(now())
 
+  cycle               RegistrationCycle? @relation(fields: [cycle_id], references: [id], onDelete: SetNull)
   payments            Payment[]
+  sessions            StudentSession[]
+  verification_logs   PaymentVerificationLog[]
+  submissions         AssignmentSubmission[]
+  doubts              MentorDoubt[]
+  notifications       NotificationEvent[]
+
+  @@index([cycle_id])
+  @@index([cycle_id, registration_status, seat_reserved_until])
 }
 
 model Payment {
@@ -62,25 +123,190 @@ model Payment {
   payment_session_id  String?
   amount              Decimal        @db.Decimal(10, 2)
   currency            String         @default("INR")
-  status              PaymentStatus  @default(Pending)
-  is_test_payment     Boolean        @default(false)
+  status              PaymentStatus             @default(Pending)
+  verification_status PaymentVerificationStatus @default(PENDING)
+  is_test_payment     Boolean                   @default(false)
   payment_method      String?
   failure_reason      String?
   screenshot_url      String?
   reject_reason       String?
   verified_by         String?
-  created_at          DateTime       @default(now())
+  created_at          DateTime                  @default(now())
   completed_at        DateTime?
-  uploaded_at         DateTime       @default(now())
+  uploaded_at         DateTime                  @default(now())
   verified_at         DateTime?
+  approved_at         DateTime?
+  rejected_at         DateTime?
 
-  student             Student        @relation(fields: [student_id], references: [id], onDelete: Cascade)
+  student             Student                   @relation(fields: [student_id], references: [id], onDelete: Cascade)
+  verification_logs   PaymentVerificationLog[]
+  notifications       NotificationEvent[]
 
   @@index([status])
+  @@index([verification_status])
   @@index([payment_channel])
   @@index([student_id])
   @@index([created_at])
   @@index([uploaded_at])
+}
+
+model StudentSession {
+  id           String    @id @default(cuid())
+  student_id   String
+  token_hash   String    @unique
+  remember_me  Boolean   @default(false)
+  expires_at   DateTime
+  revoked_at   DateTime?
+  created_at   DateTime  @default(now())
+  last_used_at DateTime  @default(now())
+
+  student      Student   @relation(fields: [student_id], references: [id], onDelete: Cascade)
+
+  @@index([student_id])
+  @@index([expires_at])
+}
+
+model PaymentVerificationLog {
+  id              String                     @id @default(cuid())
+  payment_id      String
+  student_id      String
+  action          String
+  previous_status PaymentVerificationStatus?
+  new_status      PaymentVerificationStatus
+  admin_email     String?
+  reason          String?
+  created_at      DateTime                   @default(now())
+
+  payment         Payment                    @relation(fields: [payment_id], references: [id], onDelete: Cascade)
+  student         Student                    @relation(fields: [student_id], references: [id], onDelete: Cascade)
+
+  @@index([payment_id, created_at])
+  @@index([student_id, created_at])
+}
+
+model Assignment {
+  id           String                 @id @default(cuid())
+  cycle_id     String?
+  title        String
+  description  String
+  module_name  String
+  published_at DateTime               @default(now())
+  deadline     DateTime?
+  max_marks    Int                    @default(100)
+  is_published Boolean                @default(true)
+  created_by   String
+  created_at   DateTime               @default(now())
+  updated_at   DateTime               @updatedAt
+
+  cycle        RegistrationCycle?     @relation(fields: [cycle_id], references: [id], onDelete: SetNull)
+  submissions  AssignmentSubmission[]
+  doubts       MentorDoubt[]
+
+  @@index([cycle_id, is_published])
+  @@index([deadline])
+}
+
+model AssignmentSubmission {
+  id            String                 @id @default(cuid())
+  assignment_id String
+  student_id    String
+  github_url    String
+  branch_name   String                 @default("main")
+  note          String?
+  status        SubmissionReviewStatus @default(PENDING_REVIEW)
+  marks         Int?
+  feedback      String?
+  graded_by     String?
+  submitted_at  DateTime               @default(now())
+  updated_at    DateTime               @updatedAt
+  graded_at     DateTime?
+
+  assignment    Assignment             @relation(fields: [assignment_id], references: [id], onDelete: Cascade)
+  student       Student                @relation(fields: [student_id], references: [id], onDelete: Cascade)
+
+  @@unique([assignment_id, student_id])
+  @@index([student_id])
+  @@index([status])
+}
+
+model MentorDoubt {
+  id             String             @id @default(cuid())
+  student_id     String
+  cycle_id       String?
+  assignment_id  String?
+  module_name    String?
+  title          String
+  description    String
+  screenshot_url String?
+  status         DoubtStatus        @default(PENDING)
+  resolved_at    DateTime?
+  created_at     DateTime           @default(now())
+  updated_at     DateTime           @updatedAt
+
+  student        Student            @relation(fields: [student_id], references: [id], onDelete: Cascade)
+  cycle          RegistrationCycle? @relation(fields: [cycle_id], references: [id], onDelete: SetNull)
+  assignment     Assignment?        @relation(fields: [assignment_id], references: [id], onDelete: SetNull)
+  replies        DoubtReply[]
+
+  @@index([student_id, status])
+  @@index([cycle_id, status])
+  @@index([created_at])
+}
+
+model DoubtReply {
+  id          String      @id @default(cuid())
+  doubt_id    String
+  author_role String
+  author_name String
+  message     String
+  created_at  DateTime    @default(now())
+
+  doubt       MentorDoubt @relation(fields: [doubt_id], references: [id], onDelete: Cascade)
+
+  @@index([doubt_id, created_at])
+}
+
+model TrainingMeeting {
+  id               String             @id @default(cuid())
+  cycle_id         String?
+  title            String
+  topic            String
+  meeting_date_ist String
+  start_time_ist   String
+  end_time_ist     String
+  starts_at        DateTime
+  ends_at          DateTime
+  meeting_link     String
+  instructor_name  String             @default("Perfionix AI Mentor")
+  is_active        Boolean            @default(true)
+  created_by       String
+  created_at       DateTime           @default(now())
+  updated_at       DateTime           @updatedAt
+
+  cycle            RegistrationCycle? @relation(fields: [cycle_id], references: [id], onDelete: SetNull)
+
+  @@index([cycle_id, starts_at])
+  @@index([is_active, starts_at])
+}
+
+model NotificationEvent {
+  id              String                     @id @default(cuid())
+  student_id      String
+  payment_id      String?
+  event_type      NotificationEventType
+  status          NotificationDeliveryStatus @default(NOT_SENT)
+  recipient_email String
+  subject         String
+  html_body       String
+  text_body       String
+  payload         Json
+  created_at      DateTime                   @default(now())
+
+  student         Student                    @relation(fields: [student_id], references: [id], onDelete: Cascade)
+  payment         Payment?                   @relation(fields: [payment_id], references: [id], onDelete: SetNull)
+
+  @@index([student_id, created_at])
+  @@index([event_type, status])
 }
 
 model Admin {

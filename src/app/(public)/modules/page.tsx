@@ -6,7 +6,6 @@ import {
 } from "@/config/program";
 import { UnfoldCurriculum } from "@/components/3d/UnfoldCurriculum";
 import { MagneticButton } from "@/components/layout/MagneticButton";
-import { CourseTrackCarousel } from "@/components/public/CourseTrackCarousel";
 import { ScrollReveal } from "@/components/public/ScrollReveal";
 import { TiltCard } from "@/components/public/TiltCard";
 
@@ -22,17 +21,17 @@ export default function ModulesPage() {
     <div>
       <div className="mx-auto max-w-6xl px-4 py-14 sm:px-6 sm:py-20">
         {/* Header */}
-        <ScrollReveal className="mx-auto max-w-3xl text-center">
+        <ScrollReveal className="mx-auto flex w-full max-w-[880px] flex-col items-center px-2 text-center">
           <p className="text-xs font-semibold uppercase tracking-[0.2em] text-amber-300">
             AI Training Module
           </p>
           <h1
-            className="mt-2 bg-gradient-to-b from-white to-slate-300 bg-clip-text text-3xl font-bold text-transparent sm:text-5xl"
+            className="mt-3 bg-gradient-to-b from-white to-slate-300 bg-clip-text pb-1 text-3xl font-bold leading-tight text-transparent sm:text-5xl"
             style={{ fontFamily: "var(--font-display)" }}
           >
             Full Training Curriculum
           </h1>
-          <p className="mt-4 text-sm leading-relaxed text-slate-300 sm:text-base">
+          <p className="mt-4 max-w-[860px] text-balance text-sm leading-relaxed text-slate-300 sm:text-base">
             Explore the structured modules, tools, and engineering outcomes you will achieve in the {PROGRAM_CONFIG.title}.
           </p>
         </ScrollReveal>
@@ -74,11 +73,6 @@ export default function ModulesPage() {
               {PROGRAM_CONFIG.prerequisites}
             </p>
           </TiltCard>
-        </section>
-
-        {/* Explore Courses by Track Carousel */}
-        <section className="mt-14">
-          <CourseTrackCarousel />
         </section>
 
         {/* Module-wise Curriculum (Unfold Scroll-Driven Curved Path) */}

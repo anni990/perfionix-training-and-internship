@@ -10,6 +10,7 @@ import {
   SUCCESS_PAYMENT_STATUSES,
 } from "@/lib/payment-status";
 import { prisma } from "@/lib/prisma";
+import { reconcileCycleStateTx, runCycleTransaction } from "@/lib/registration-cycles";
 
 export interface ReconcileInput {
   orderId: string;
@@ -23,7 +24,7 @@ export interface ReconcileInput {
 }
 
 export async function reconcileCashfreePaymentInDb(input: ReconcileInput) {
-  return prisma.$transaction(async (tx) => {
+  return runCycleTransaction(async (tx) => {
     const existing = await tx.payment.findUnique({
       where: { cashfree_order_id: input.orderId },
       include: { student: true },
@@ -39,7 +40,11 @@ export async function reconcileCashfreePaymentInDb(input: ReconcileInput) {
 
     // Never allow a later failed/pending event to overwrite an already successful payment
     if (isConfirmedPaymentStatus(existing.status)) {
-      if (isQualifiedFullPayment && existing.student.registration_status !== "Confirmed") {
+      if (
+        isQualifiedFullPayment &&
+        existing.verification_status === "APPROVED" &&
+        existing.student.registration_status !== "Confirmed"
+      ) {
         const confirmedStudent = await tx.student.update({
           where: { id: existing.student_id },
           data: { registration_status: "Confirmed" },
@@ -85,6 +90,9 @@ export async function reconcileCashfreePaymentInDb(input: ReconcileInput) {
         where: { id: existing.id },
         data: {
           status: "Success",
+          // Administrative payment approval remains PENDING until explicitly verified by Admin
+          verification_status:
+            existing.verification_status === "APPROVED" ? "APPROVED" : "PENDING",
           cashfree_payment_id:
             input.cashfreePaymentId || existing.cashfree_payment_id,
           payment_method: input.paymentMethod ?? existing.payment_method,
@@ -93,13 +101,19 @@ export async function reconcileCashfreePaymentInDb(input: ReconcileInput) {
         },
       });
 
-      // Prevent temporary ₹1 test payments from confirming regular paid student registrations
-      const updatedStudent = isQualifiedFullPayment
+      // Seat stays occupied via PENDING verification until admin approves; do NOT auto-confirm enrollment
+      const updatedStudent = existing.student.seat_reserved_until
         ? await tx.student.update({
             where: { id: existing.student_id },
-            data: { registration_status: "Confirmed" },
+            data: {
+              seat_reserved_until: null,
+            },
           })
         : existing.student;
+
+      if (existing.student.cycle_id) {
+        await reconcileCycleStateTx(tx, new Date());
+      }
 
       return {
         found: true as const,
@@ -139,8 +153,14 @@ export async function reconcileCashfreePaymentInDb(input: ReconcileInput) {
       ) {
         updatedStudent = await tx.student.update({
           where: { id: existing.student_id },
-          data: { registration_status: "Failed" },
+          data: {
+            registration_status: "Failed",
+            seat_reserved_until: null,
+          },
         });
+        if (existing.student.cycle_id) {
+          await reconcileCycleStateTx(tx, new Date());
+        }
       }
 
       return {

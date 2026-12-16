@@ -1,11 +1,15 @@
 import { PROGRAM_CONFIG } from "@/config/program";
 import { RegistrationForm } from "@/components/public/RegistrationForm";
 import { isCashfreePaymentEnabled } from "@/lib/cashfree";
+import { getPublicRegistrationStatus } from "@/lib/registration-cycles";
 
 export const dynamic = "force-dynamic";
 
-export default function RegisterPage() {
-  const cashfreeEnabled = isCashfreePaymentEnabled();
+export default async function RegisterPage() {
+  const [cashfreeEnabled, initialRegistrationStatus] = await Promise.all([
+    Promise.resolve(isCashfreePaymentEnabled()),
+    getPublicRegistrationStatus(),
+  ]);
 
   return (
     <div className="mx-auto max-w-6xl px-4 py-12 sm:px-6 sm:py-16">
@@ -26,7 +30,10 @@ export default function RegisterPage() {
         </p>
       </div>
 
-      <RegistrationForm cashfreeEnabled={cashfreeEnabled} />
+      <RegistrationForm
+        cashfreeEnabled={cashfreeEnabled}
+        initialRegistrationStatus={initialRegistrationStatus}
+      />
     </div>
   );
 }
