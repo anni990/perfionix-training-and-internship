@@ -1,6 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getAdminSession } from "@/lib/auth";
-import { getCheckoutSessionFromRequest } from "@/lib/checkout-session";
+import {
+  attachCheckoutSessionCookie,
+  getCheckoutSessionFromRequest,
+} from "@/lib/checkout-session";
 import { verifyOrderWithCashfree } from "@/lib/payment-reconcile";
 
 export async function POST(request: NextRequest) {
@@ -28,11 +31,15 @@ export async function POST(request: NextRequest) {
       getAdminSession(),
     ]);
 
+    const checkoutId = "checkoutId" in result ? result.checkoutId : undefined;
+
     const isOwner =
       Boolean(adminSession) ||
       Boolean(
         checkoutSession &&
-          (checkoutSession.studentId === result.student.id ||
+          ((result.materialized &&
+            checkoutSession.studentId === result.student.id) ||
+            (checkoutId && checkoutSession.checkoutId === checkoutId) ||
             checkoutSession.orderIds.includes(orderId))
       );
 
@@ -46,11 +53,24 @@ export async function POST(request: NextRequest) {
       });
     }
 
-    return NextResponse.json({
+    const response = NextResponse.json({
       authorized: true,
       orderId: result.payment.cashfree_order_id ?? orderId,
       status: result.payment.status,
+      verificationStatus:
+        "verification_status" in result.payment
+          ? result.payment.verification_status
+          : "PENDING",
+      reconciliationRequired:
+        "reconciliation_required" in result.payment
+          ? Boolean(result.payment.reconciliation_required)
+          : false,
+      reconciliationNote:
+        "reconciliation_note" in result.payment
+          ? result.payment.reconciliation_note
+          : null,
       registrationStatus: result.student.registration_status,
+      materialized: result.materialized,
       isTestPayment: result.payment.is_test_payment,
       studentName: result.student.student_name,
       amount: Number(result.payment.amount),
@@ -60,6 +80,17 @@ export async function POST(request: NextRequest) {
       completedAt: result.payment.completed_at,
       failureReason: result.payment.failure_reason,
     });
+
+    if (result.materialized && checkoutSession && !adminSession) {
+      await attachCheckoutSessionCookie(
+        response,
+        request,
+        { checkoutId, studentId: result.student.id },
+        orderId
+      );
+    }
+
+    return response;
   } catch (error) {
     console.error("Verify payment error:", error);
     const message =

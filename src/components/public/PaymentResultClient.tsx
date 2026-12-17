@@ -21,6 +21,9 @@ interface VerifyResponse {
   authorized: boolean;
   orderId: string;
   status: "Pending" | "Success" | "Failed" | "Verified" | "Rejected";
+  verificationStatus?: "PENDING" | "APPROVED" | "REJECTED";
+  reconciliationRequired?: boolean;
+  reconciliationNote?: string | null;
   registrationStatus: "Pending" | "Confirmed" | "Failed";
   isTestPayment?: boolean;
   studentName?: string;
@@ -85,6 +88,14 @@ export function PaymentResultClient({
             ? "failed"
             : "pending";
 
+        if (isSuccess && typeof window !== "undefined") {
+          try {
+            window.sessionStorage.removeItem("perfionix_reg_draft");
+          } catch {
+            // ignore storage access issues
+          }
+        }
+
         if (expectedView === "auto" || expectedView !== targetView) {
           router.replace(
             `/payment/${targetView}?order_id=${encodeURIComponent(orderId)}`
@@ -107,6 +118,25 @@ export function PaymentResultClient({
     void verifyPayment(false);
   }, [verifyPayment]);
 
+  useEffect(() => {
+    if (
+      expectedView !== "success" ||
+      !data?.authorized ||
+      data.isTestPayment ||
+      data.reconciliationRequired ||
+      data.verificationStatus !== "APPROVED" ||
+      data.registrationStatus !== "Confirmed"
+    ) {
+      return;
+    }
+
+    const timer = window.setTimeout(() => {
+      router.replace("/student/login?registered=1&paid=cashfree");
+    }, 2500);
+
+    return () => window.clearTimeout(timer);
+  }, [data, expectedView, router]);
+
   const handleRetryPayment = async () => {
     if (!orderId || retrying) return;
     setRetrying(true);
@@ -122,8 +152,25 @@ export function PaymentResultClient({
       const body = (await res.json().catch(() => ({}))) as {
         orderId?: string;
         paymentSessionId?: string;
+        alreadyCompleted?: boolean;
+        recoveredOrderId?: string;
         error?: string;
       };
+
+      if (body.alreadyCompleted || body.recoveredOrderId) {
+        if (typeof window !== "undefined") {
+          try {
+            window.sessionStorage.removeItem("perfionix_reg_draft");
+          } catch {
+            // ignore storage errors
+          }
+        }
+        const resolvedOrder = body.recoveredOrderId || orderId;
+        router.replace(
+          `/payment/success?order_id=${encodeURIComponent(resolvedOrder)}`
+        );
+        return;
+      }
 
       if (!res.ok || !body.paymentSessionId || !body.orderId) {
         setError(
@@ -246,18 +293,49 @@ export function PaymentResultClient({
 
   if (expectedView === "success") {
     const isTest = Boolean(data.isTestPayment);
+    const isReconciliationRequired = Boolean(data.reconciliationRequired);
+    const isAutoApproved =
+      !isTest &&
+      !isReconciliationRequired &&
+      (data.verificationStatus === "APPROVED" ||
+        data.registrationStatus === "Confirmed");
+
     return (
-      <div className="mx-auto max-w-xl rounded-3xl border border-emerald-400/35 bg-[#0b1120]/95 p-8 shadow-2xl">
+      <div
+        className={`mx-auto max-w-xl rounded-3xl border bg-[#0b1120]/95 p-8 shadow-2xl ${
+          isReconciliationRequired
+            ? "border-amber-400/45"
+            : "border-emerald-400/35"
+        }`}
+      >
         <div className="text-center">
-          <CheckCircle2 className="mx-auto h-14 w-14 text-emerald-400" />
-          <p className="mt-4 text-xs font-semibold uppercase tracking-[0.2em] text-emerald-300">
-            {isTest ? "Live Test Payment Verified" : "Payment Received · Awaiting Admin Approval"}
+          {isReconciliationRequired ? (
+            <ShieldAlert className="mx-auto h-14 w-14 text-amber-300" />
+          ) : (
+            <CheckCircle2 className="mx-auto h-14 w-14 text-emerald-400" />
+          )}
+          <p
+            className={`mt-4 text-xs font-semibold uppercase tracking-[0.2em] ${
+              isReconciliationRequired ? "text-amber-300" : "text-emerald-300"
+            }`}
+          >
+            {isTest
+              ? "Live Test Payment Verified"
+              : isReconciliationRequired
+                ? "Payment Captured · Seat Reconciliation Required"
+                : isAutoApproved
+                  ? "Automatically Verified · Seat Confirmed"
+                  : "Payment Received · Awaiting Admin Approval"}
           </p>
           <h1
             className="mt-1.5 text-3xl font-bold text-white"
             style={{ fontFamily: "var(--font-display)" }}
           >
-            {isTest ? "Payment Successful" : "Registration Successful"}
+            {isTest
+              ? "Payment Successful"
+              : isReconciliationRequired
+                ? "Payment Under Reconciliation"
+                : "Registration Confirmed"}
           </h1>
           <p className="mt-2 text-sm text-slate-300">
             {isTest ? (
@@ -267,6 +345,18 @@ export function PaymentResultClient({
                 temporary ₹1 test mode is active, regular paid registration confirmation
                 is not granted for this test transaction.
               </>
+            ) : isReconciliationRequired ? (
+              <>
+                Your payment was captured after the temporary seat hold expired and all
+                batch seats were filled. Our admin team has flagged this transaction for
+                reconciliation or refund handling.
+                {data.reconciliationNote ? ` (${data.reconciliationNote})` : ""}
+              </>
+            ) : isAutoApproved ? (
+              <>
+                Payment successful! Your registration has been confirmed, and your seat
+                has been reserved. You can now access your student dashboard.
+              </>
             ) : (
               <>
                 Registration Successful, <strong className="text-white">{data.studentName}</strong>!
@@ -275,6 +365,11 @@ export function PaymentResultClient({
               </>
             )}
           </p>
+          {isAutoApproved ? (
+            <p className="mt-2 text-xs text-cyan-300">
+              Redirecting to student login...
+            </p>
+          ) : null}
         </div>
 
         <div className="mt-6 space-y-3 rounded-2xl border border-white/10 bg-slate-950/80 p-5 text-sm">
@@ -346,9 +441,14 @@ export function PaymentResultClient({
             Payment Failed
           </h1>
           <p className="mt-2 text-sm text-rose-200">
-            {data.failureReason ||
-              "Your payment could not be completed. Your registration details are saved—you can retry payment below."}
+            Your payment was not completed. Your registration has not been submitted. Please
+            retry the payment to complete your registration.
           </p>
+          {data.failureReason ? (
+            <p className="mt-2 text-xs text-slate-400">
+              Gateway details: {data.failureReason}
+            </p>
+          ) : null}
         </div>
 
         <div className="mt-6 space-y-2.5 rounded-2xl border border-white/10 bg-slate-950/80 p-4 text-xs text-slate-300">
@@ -390,7 +490,7 @@ export function PaymentResultClient({
             )}
           </button>
           <Link
-            href="/register"
+            href="/register?restore=1"
             className="rounded-full border border-white/15 bg-white/[0.04] px-6 py-3 text-sm font-medium text-slate-200 hover:bg-white/[0.08]"
           >
             Edit Registration

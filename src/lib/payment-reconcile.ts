@@ -6,11 +6,18 @@ import {
   type CashfreePaymentItem,
 } from "@/lib/cashfree";
 import {
+  approvePaymentAndAllocateSeatTx,
+  CASHFREE_AUTO_VERIFIED_BY,
+} from "@/lib/payment-approval";
+import {
   isConfirmedPaymentStatus,
   SUCCESS_PAYMENT_STATUSES,
 } from "@/lib/payment-status";
 import { prisma } from "@/lib/prisma";
-import { reconcileCycleStateTx, runCycleTransaction } from "@/lib/registration-cycles";
+import {
+  reconcileCycleStateTx,
+  runCycleTransaction,
+} from "@/lib/registration-cycles";
 
 export interface ReconcileInput {
   orderId: string;
@@ -30,43 +37,286 @@ export async function reconcileCashfreePaymentInDb(input: ReconcileInput) {
       include: { student: true },
     });
 
-    if (!existing) {
-      return { found: false as const };
-    }
+    if (existing) {
+      const isQualifiedFullPayment =
+        !existing.is_test_payment &&
+        Number(existing.amount) >= getConfiguredProgramFeeInr();
 
-    const isQualifiedFullPayment =
-      !existing.is_test_payment &&
-      Number(existing.amount) >= getConfiguredProgramFeeInr();
+      // Never allow a later failed/pending event to overwrite an already successful payment
+      // Auto-approve regardless of later admin gateway toggle changes so in-flight payments never fail to complete
+      if (isConfirmedPaymentStatus(existing.status)) {
+        if (
+          existing.payment_channel === "CASHFREE" &&
+          isQualifiedFullPayment &&
+          !existing.reconciliation_required &&
+          existing.verification_status === "PENDING"
+        ) {
+          const approval = await approvePaymentAndAllocateSeatTx(tx, {
+            paymentId: existing.id,
+            studentId: existing.student_id,
+            studentName: existing.student.student_name,
+            studentEmail: existing.student.email,
+            courseName: existing.student.internship_course,
+            amount: Number(existing.amount),
+            isTestPayment: existing.is_test_payment,
+            paymentChannel: existing.payment_channel,
+            hasScreenshot: Boolean(existing.screenshot_url),
+            existingPaymentStatus: existing.status,
+            existingCompletedAt: existing.completed_at,
+            previousVerificationStatus: existing.verification_status,
+            verifiedBy: CASHFREE_AUTO_VERIFIED_BY,
+            approvalReason: "Automatically verified via Cashfree payment confirmation.",
+            cycleId: existing.student.cycle_id,
+            allowCapacityOverflow: false,
+            now: new Date(),
+          });
 
-    // Never allow a later failed/pending event to overwrite an already successful payment
-    if (isConfirmedPaymentStatus(existing.status)) {
-      if (
-        isQualifiedFullPayment &&
-        existing.verification_status === "APPROVED" &&
-        existing.student.registration_status !== "Confirmed"
-      ) {
-        const confirmedStudent = await tx.student.update({
-          where: { id: existing.student_id },
-          data: { registration_status: "Confirmed" },
-        });
+          return {
+            found: true as const,
+            alreadyFinalized: approval.alreadyApproved,
+            materialized: true as const,
+            payment: approval.payment,
+            student: approval.student,
+          };
+        }
+
+        if (
+          isQualifiedFullPayment &&
+          existing.verification_status === "APPROVED" &&
+          existing.student.registration_status !== "Confirmed"
+        ) {
+          const confirmedStudent = await tx.student.update({
+            where: { id: existing.student_id },
+            data: { registration_status: "Confirmed" },
+          });
+          return {
+            found: true as const,
+            alreadyFinalized: true,
+            materialized: true as const,
+            payment: existing,
+            student: confirmedStudent,
+          };
+        }
+
         return {
           found: true as const,
           alreadyFinalized: true,
+          materialized: true as const,
           payment: existing,
-          student: confirmedStudent,
+          student: existing.student,
         };
       }
 
+      if (input.paymentStatus === "Success") {
+        const expectedAmount = Number(existing.amount);
+        if (
+          typeof input.paymentAmount === "number" &&
+          Number.isFinite(input.paymentAmount) &&
+          Math.abs(expectedAmount - input.paymentAmount) > 0.01
+        ) {
+          throw new Error(
+            `Payment amount mismatch for order ${input.orderId}: expected ${expectedAmount}, got ${input.paymentAmount}.`
+          );
+        }
+
+        if (
+          input.paymentCurrency &&
+          input.paymentCurrency.toUpperCase() !== existing.currency.toUpperCase()
+        ) {
+          throw new Error(
+            `Payment currency mismatch for order ${input.orderId}: expected ${existing.currency}, got ${input.paymentCurrency}.`
+          );
+        }
+
+        const now = new Date();
+        const updatedPayment = await tx.payment.update({
+          where: { id: existing.id },
+          data: {
+            status: "Success",
+            cashfree_payment_id:
+              input.cashfreePaymentId || existing.cashfree_payment_id,
+            payment_method: input.paymentMethod ?? existing.payment_method,
+            failure_reason: null,
+            completed_at: input.completedAt ?? now,
+          },
+        });
+
+        const isQualifiedAutoApprove =
+          existing.payment_channel === "CASHFREE" &&
+          !existing.is_test_payment &&
+          Number(updatedPayment.amount) >= getConfiguredProgramFeeInr();
+
+        if (isQualifiedAutoApprove) {
+          const approval = await approvePaymentAndAllocateSeatTx(tx, {
+            paymentId: updatedPayment.id,
+            studentId: existing.student_id,
+            studentName: existing.student.student_name,
+            studentEmail: existing.student.email,
+            courseName: existing.student.internship_course,
+            amount: Number(updatedPayment.amount),
+            isTestPayment: existing.is_test_payment,
+            paymentChannel: existing.payment_channel,
+            hasScreenshot: Boolean(existing.screenshot_url),
+            existingPaymentStatus: updatedPayment.status,
+            existingCompletedAt: updatedPayment.completed_at,
+            previousVerificationStatus: existing.verification_status,
+            verifiedBy: CASHFREE_AUTO_VERIFIED_BY,
+            approvalReason: "Automatically verified via Cashfree payment confirmation.",
+            cycleId: existing.student.cycle_id,
+            allowCapacityOverflow: false,
+            now,
+          });
+
+          return {
+            found: true as const,
+            alreadyFinalized: false,
+            materialized: true as const,
+            payment: approval.payment,
+            student: approval.student,
+          };
+        }
+
+        const updatedStudent = existing.student.seat_reserved_until
+          ? await tx.student.update({
+              where: { id: existing.student_id },
+              data: { seat_reserved_until: null },
+            })
+          : existing.student;
+
+        if (existing.student.cycle_id) {
+          await reconcileCycleStateTx(tx, now);
+        }
+
+        return {
+          found: true as const,
+          alreadyFinalized: false,
+          materialized: true as const,
+          payment: updatedPayment,
+          student: updatedStudent,
+        };
+      }
+
+      if (input.paymentStatus === "Failed") {
+        const updatedPayment = await tx.payment.update({
+          where: { id: existing.id },
+          data: {
+            status: "Failed",
+            cashfree_payment_id:
+              input.cashfreePaymentId || existing.cashfree_payment_id,
+            payment_method: input.paymentMethod ?? existing.payment_method,
+            failure_reason:
+              input.failureReason || "Payment could not be completed.",
+          },
+        });
+
+        const hasOtherSuccess = await tx.payment.findFirst({
+          where: {
+            student_id: existing.student_id,
+            id: { not: existing.id },
+            is_test_payment: false,
+            status: { in: SUCCESS_PAYMENT_STATUSES },
+          },
+          select: { id: true },
+        });
+
+        let updatedStudent = existing.student;
+        if (
+          !hasOtherSuccess &&
+          existing.student.registration_status !== "Confirmed"
+        ) {
+          updatedStudent = await tx.student.update({
+            where: { id: existing.student_id },
+            data: {
+              registration_status: "Failed",
+              seat_reserved_until: null,
+            },
+          });
+          if (existing.student.cycle_id) {
+            await reconcileCycleStateTx(tx, new Date());
+          }
+        }
+
+        return {
+          found: true as const,
+          alreadyFinalized: false,
+          materialized: true as const,
+          payment: updatedPayment,
+          student: updatedStudent,
+        };
+      }
+
+      const updatedPayment = await tx.payment.update({
+        where: { id: existing.id },
+        data: {
+          cashfree_payment_id:
+            input.cashfreePaymentId || existing.cashfree_payment_id,
+          payment_method: input.paymentMethod ?? existing.payment_method,
+        },
+      });
+
       return {
         found: true as const,
-        alreadyFinalized: true,
-        payment: existing,
+        alreadyFinalized: false,
+        materialized: true as const,
+        payment: updatedPayment,
         student: existing.student,
       };
     }
 
+    // -------------------------------------------------------------------------
+    // Temporary Checkout Draft Reconciliation & Atomic Materialization
+    // -------------------------------------------------------------------------
+    const pendingOrder = await tx.pendingCashfreeOrder.findUnique({
+      where: { cashfree_order_id: input.orderId },
+      select: { id: true, checkout_id: true },
+    });
+
+    if (!pendingOrder) {
+      return { found: false as const };
+    }
+
+    // Row-lock parent draft to serialize simultaneous webhook + verify callbacks
+    await tx.$queryRaw`
+      SELECT id FROM "PendingRegistrationCheckout"
+      WHERE id = ${pendingOrder.checkout_id}
+      FOR UPDATE
+    `;
+
+    const order = await tx.pendingCashfreeOrder.findUnique({
+      where: { id: pendingOrder.id },
+      include: { checkout: true },
+    });
+
+    if (!order || !order.checkout) {
+      return { found: false as const };
+    }
+
+    const checkout = order.checkout;
+    const now = new Date();
+
+    // If this order was already marked Success and already has a materialized permanent Payment
+    if (
+      isConfirmedPaymentStatus(order.status) &&
+      checkout.materialized_student_id
+    ) {
+      const existingPermanent = await tx.payment.findUnique({
+        where: { cashfree_order_id: order.cashfree_order_id },
+        include: { student: true },
+      });
+      if (existingPermanent) {
+        return {
+          found: true as const,
+          alreadyFinalized: true,
+          materialized: true as const,
+          checkoutId: checkout.id,
+          payment: existingPermanent,
+          student: existingPermanent.student,
+        };
+      }
+    }
+
     if (input.paymentStatus === "Success") {
-      const expectedAmount = Number(existing.amount);
+      const expectedAmount = Number(order.amount);
       if (
         typeof input.paymentAmount === "number" &&
         Number.isFinite(input.paymentAmount) &&
@@ -79,113 +329,270 @@ export async function reconcileCashfreePaymentInDb(input: ReconcileInput) {
 
       if (
         input.paymentCurrency &&
-        input.paymentCurrency.toUpperCase() !== existing.currency.toUpperCase()
+        input.paymentCurrency.toUpperCase() !== order.currency.toUpperCase()
       ) {
         throw new Error(
-          `Payment currency mismatch for order ${input.orderId}: expected ${existing.currency}, got ${input.paymentCurrency}.`
+          `Payment currency mismatch for order ${input.orderId}: expected ${order.currency}, got ${input.paymentCurrency}.`
         );
       }
 
-      const updatedPayment = await tx.payment.update({
-        where: { id: existing.id },
+      const completedAt = input.completedAt ?? now;
+      const updatedOrder = await tx.pendingCashfreeOrder.update({
+        where: { id: order.id },
         data: {
           status: "Success",
-          // Administrative payment approval remains PENDING until explicitly verified by Admin
-          verification_status:
-            existing.verification_status === "APPROVED" ? "APPROVED" : "PENDING",
           cashfree_payment_id:
-            input.cashfreePaymentId || existing.cashfree_payment_id,
-          payment_method: input.paymentMethod ?? existing.payment_method,
+            input.cashfreePaymentId || order.cashfree_payment_id,
+          payment_method: input.paymentMethod ?? order.payment_method,
           failure_reason: null,
-          completed_at: input.completedAt ?? new Date(),
+          completed_at: completedAt,
         },
       });
 
-      // Seat stays occupied via PENDING verification until admin approves; do NOT auto-confirm enrollment
-      const updatedStudent = existing.student.seat_reserved_until
-        ? await tx.student.update({
-            where: { id: existing.student_id },
+      const snapshot = await reconcileCycleStateTx(tx, now);
+      let student = checkout.materialized_student_id
+        ? await tx.student.findUnique({
+            where: { id: checkout.materialized_student_id },
+          })
+        : null;
+
+      if (!student) {
+        const existingMatch = await tx.student.findFirst({
+          where: {
+            OR: [{ email: checkout.email }, { mobile: checkout.mobile }],
+          },
+        });
+
+        const cycleValid = checkout.cycle_id
+          ? await tx.registrationCycle.findUnique({
+              where: { id: checkout.cycle_id },
+              select: { id: true },
+            })
+          : null;
+        const targetCycleId = cycleValid?.id ?? snapshot.cycle.id;
+
+        if (
+          existingMatch &&
+          existingMatch.email === checkout.email &&
+          existingMatch.mobile === checkout.mobile
+        ) {
+          student = await tx.student.update({
+            where: { id: existingMatch.id },
             data: {
+              student_name: checkout.student_name,
+              college_name: checkout.college_name,
+              branch: checkout.branch,
+              internship_course: checkout.internship_course,
+              password_hash: existingMatch.password_hash || checkout.password_hash,
+              linkedin_url: checkout.linkedin_url,
+              github_url: checkout.github_url,
+              technical_skills: checkout.technical_skills,
+              resume_url: checkout.resume_url,
+              resume_filename: checkout.resume_filename,
+              cycle_id: existingMatch.cycle_id ?? targetCycleId,
               seat_reserved_until: null,
             },
-          })
-        : existing.student;
-
-      if (existing.student.cycle_id) {
-        await reconcileCycleStateTx(tx, new Date());
+          });
+        } else {
+          student = await tx.student.create({
+            data: {
+              student_name: checkout.student_name,
+              college_name: checkout.college_name,
+              branch: checkout.branch,
+              internship_course: checkout.internship_course,
+              password_hash: checkout.password_hash,
+              mobile: checkout.mobile,
+              email: checkout.email,
+              linkedin_url: checkout.linkedin_url,
+              github_url: checkout.github_url,
+              technical_skills: checkout.technical_skills,
+              resume_url: checkout.resume_url,
+              resume_filename: checkout.resume_filename,
+              registration_status: "Pending",
+              cycle_id: targetCycleId,
+              seat_reserved_until: null,
+            },
+          });
+        }
       }
+
+      const permanentPayment = await tx.payment.upsert({
+        where: { cashfree_order_id: updatedOrder.cashfree_order_id },
+        update: {
+          status: "Success",
+          cashfree_payment_id:
+            updatedOrder.cashfree_payment_id || input.cashfreePaymentId,
+          payment_method: updatedOrder.payment_method,
+          failure_reason: null,
+          completed_at: updatedOrder.completed_at ?? completedAt,
+        },
+        create: {
+          student_id: student.id,
+          payment_channel: "CASHFREE",
+          cashfree_order_id: updatedOrder.cashfree_order_id,
+          cashfree_payment_id: updatedOrder.cashfree_payment_id,
+          payment_session_id: updatedOrder.payment_session_id,
+          amount: updatedOrder.amount,
+          currency: updatedOrder.currency,
+          status: "Success",
+          verification_status: "PENDING",
+          is_test_payment: updatedOrder.is_test_payment,
+          payment_method: updatedOrder.payment_method,
+          completed_at: updatedOrder.completed_at ?? completedAt,
+          created_at: updatedOrder.created_at,
+        },
+      });
+
+      await tx.pendingRegistrationCheckout.update({
+        where: { id: checkout.id },
+        data: {
+          status: "COMPLETED",
+          materialized_student_id: student.id,
+          seat_reserved_until: null,
+        },
+      });
+
+      // Release any other abandoned draft holds belonging to the same student contact
+      await tx.pendingRegistrationCheckout.updateMany({
+        where: {
+          id: { not: checkout.id },
+          materialized_student_id: null,
+          OR: [{ email: checkout.email }, { mobile: checkout.mobile }],
+        },
+        data: {
+          status: "EXPIRED",
+          seat_reserved_until: null,
+        },
+      });
+
+      const isQualifiedAutoApprove =
+        !updatedOrder.is_test_payment &&
+        Number(updatedOrder.amount) >= getConfiguredProgramFeeInr();
+
+      if (isQualifiedAutoApprove) {
+        const approval = await approvePaymentAndAllocateSeatTx(tx, {
+          paymentId: permanentPayment.id,
+          studentId: student.id,
+          studentName: student.student_name,
+          studentEmail: student.email,
+          courseName: student.internship_course,
+          amount: Number(permanentPayment.amount),
+          isTestPayment: updatedOrder.is_test_payment,
+          paymentChannel: "CASHFREE",
+          hasScreenshot: false,
+          existingPaymentStatus: permanentPayment.status,
+          existingCompletedAt: permanentPayment.completed_at,
+          previousVerificationStatus: permanentPayment.verification_status,
+          verifiedBy: CASHFREE_AUTO_VERIFIED_BY,
+          approvalReason: "Automatically verified via Cashfree payment confirmation.",
+          cycleId: student.cycle_id,
+          allowCapacityOverflow: false,
+          now,
+        });
+
+        return {
+          found: true as const,
+          alreadyFinalized: false,
+          materialized: true as const,
+          checkoutId: checkout.id,
+          payment: approval.payment,
+          student: approval.student,
+        };
+      }
+
+      await reconcileCycleStateTx(tx, now);
 
       return {
         found: true as const,
         alreadyFinalized: false,
-        payment: updatedPayment,
-        student: updatedStudent,
+        materialized: true as const,
+        checkoutId: checkout.id,
+        payment: permanentPayment,
+        student,
       };
     }
 
     if (input.paymentStatus === "Failed") {
-      const updatedPayment = await tx.payment.update({
-        where: { id: existing.id },
+      // Never overwrite an already successful order or completed checkout
+      if (
+        isConfirmedPaymentStatus(order.status) ||
+        checkout.materialized_student_id
+      ) {
+        const permanent = await tx.payment.findUnique({
+          where: { cashfree_order_id: order.cashfree_order_id },
+          include: { student: true },
+        });
+        if (permanent) {
+          return {
+            found: true as const,
+            alreadyFinalized: true,
+            materialized: true as const,
+            checkoutId: checkout.id,
+            payment: permanent,
+            student: permanent.student,
+          };
+        }
+      }
+
+      const updatedOrder = await tx.pendingCashfreeOrder.update({
+        where: { id: order.id },
         data: {
           status: "Failed",
           cashfree_payment_id:
-            input.cashfreePaymentId || existing.cashfree_payment_id,
-          payment_method: input.paymentMethod ?? existing.payment_method,
+            input.cashfreePaymentId || order.cashfree_payment_id,
+          payment_method: input.paymentMethod ?? order.payment_method,
           failure_reason:
-            input.failureReason || "Payment could not be completed.",
+            input.failureReason ||
+            "Your payment was not completed. Your registration has not been submitted.",
         },
       });
 
-      const hasOtherSuccess = await tx.payment.findFirst({
-        where: {
-          student_id: existing.student_id,
-          id: { not: existing.id },
-          is_test_payment: false,
-          status: { in: SUCCESS_PAYMENT_STATUSES },
+      await tx.pendingRegistrationCheckout.update({
+        where: { id: checkout.id },
+        data: {
+          status: "FAILED",
+          seat_reserved_until: null,
         },
-        select: { id: true },
       });
 
-      let updatedStudent = existing.student;
-      if (
-        !hasOtherSuccess &&
-        existing.student.registration_status !== "Confirmed"
-      ) {
-        updatedStudent = await tx.student.update({
-          where: { id: existing.student_id },
-          data: {
-            registration_status: "Failed",
-            seat_reserved_until: null,
-          },
-        });
-        if (existing.student.cycle_id) {
-          await reconcileCycleStateTx(tx, new Date());
-        }
+      if (checkout.cycle_id) {
+        await reconcileCycleStateTx(tx, now);
       }
 
       return {
         found: true as const,
         alreadyFinalized: false,
-        payment: updatedPayment,
-        student: updatedStudent,
+        materialized: false as const,
+        checkoutId: checkout.id,
+        payment: updatedOrder,
+        student: {
+          id: checkout.id,
+          student_name: checkout.student_name,
+          registration_status: "Failed" as const,
+        },
       };
     }
 
-    // Pending
-    const updatedPayment = await tx.payment.update({
-      where: { id: existing.id },
+    const updatedPendingOrder = await tx.pendingCashfreeOrder.update({
+      where: { id: order.id },
       data: {
         cashfree_payment_id:
-          input.cashfreePaymentId || existing.cashfree_payment_id,
-        payment_method: input.paymentMethod ?? existing.payment_method,
+          input.cashfreePaymentId || order.cashfree_payment_id,
+        payment_method: input.paymentMethod ?? order.payment_method,
       },
     });
 
     return {
       found: true as const,
       alreadyFinalized: false,
-      payment: updatedPayment,
-      student: existing.student,
+      materialized: false as const,
+      checkoutId: checkout.id,
+      payment: updatedPendingOrder,
+      student: {
+        id: checkout.id,
+        student_name: checkout.student_name,
+        registration_status: "Pending" as const,
+      },
     };
   });
 }
@@ -203,26 +610,44 @@ function pickLatestAttempt(
 }
 
 export async function verifyOrderWithCashfree(orderId: string) {
-  const existing = await prisma.payment.findUnique({
+  const existingPermanent = await prisma.payment.findUnique({
     where: { cashfree_order_id: orderId },
     include: { student: true },
   });
 
-  if (!existing) {
-    return { found: false as const };
-  }
-
-  // If already finalized as Success/Verified, return immediately
-  if (isConfirmedPaymentStatus(existing.status)) {
+  if (existingPermanent && isConfirmedPaymentStatus(existingPermanent.status)) {
     return reconcileCashfreePaymentInDb({
       orderId,
       paymentStatus: "Success",
-      cashfreePaymentId: existing.cashfree_payment_id,
-      paymentAmount: Number(existing.amount),
-      paymentCurrency: existing.currency,
-      paymentMethod: existing.payment_method,
-      completedAt: existing.completed_at,
+      cashfreePaymentId: existingPermanent.cashfree_payment_id,
+      paymentAmount: Number(existingPermanent.amount),
+      paymentCurrency: existingPermanent.currency,
+      paymentMethod: existingPermanent.payment_method,
+      completedAt: existingPermanent.completed_at,
     });
+  }
+
+  if (!existingPermanent) {
+    const pendingOrder = await prisma.pendingCashfreeOrder.findUnique({
+      where: { cashfree_order_id: orderId },
+      include: { checkout: true },
+    });
+
+    if (!pendingOrder) {
+      return { found: false as const };
+    }
+
+    if (isConfirmedPaymentStatus(pendingOrder.status)) {
+      return reconcileCashfreePaymentInDb({
+        orderId,
+        paymentStatus: "Success",
+        cashfreePaymentId: pendingOrder.cashfree_payment_id,
+        paymentAmount: Number(pendingOrder.amount),
+        paymentCurrency: pendingOrder.currency,
+        paymentMethod: pendingOrder.payment_method,
+        completedAt: pendingOrder.completed_at,
+      });
+    }
   }
 
   const [cfOrder, cfPayments] = await Promise.all([

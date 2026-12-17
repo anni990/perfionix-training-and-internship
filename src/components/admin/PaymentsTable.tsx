@@ -360,10 +360,19 @@ export function PaymentsTable() {
                     isManual || isConfirmedPaymentStatus(p.status);
                   const displayDate = p.completed_at || p.created_at || p.uploaded_at;
                   const regDate = p.student.created_at;
-                  const reasonText = p.failure_reason || p.reject_reason;
+                  const reasonText =
+                    p.failure_reason || p.reject_reason || p.reconciliation_note;
                   const verStatus = p.verification_status || "PENDING";
                   const isApproved = verStatus === "APPROVED";
                   const isRejected = verStatus === "REJECTED";
+                  const isAutoVerified =
+                    !isManual &&
+                    isApproved &&
+                    p.verified_by === "Cashfree Auto-Verified";
+                  const seatConfirmed =
+                    p.student.registration_status === "Confirmed";
+                  const dashboardAccessGranted =
+                    !p.is_test_payment && isApproved && seatConfirmed;
                   const latestNotif = p.notifications?.[0];
 
                   const verBadgeClass = isApproved
@@ -451,6 +460,24 @@ export function PaymentsTable() {
                           >
                             Txn: {formatPaymentStatusLabel(p.status)}
                           </span>
+                          {isApproved ? (
+                            <>
+                              <span className="text-[10px] font-medium text-cyan-200">
+                                {isAutoVerified
+                                  ? "Verification: Automatically Verified"
+                                  : "Verification: Manually Verified"}
+                              </span>
+                              <span className="text-[10px] text-emerald-300">
+                                Seat: {seatConfirmed ? "Confirmed" : "Pending"} · Access:{" "}
+                                {dashboardAccessGranted ? "Granted" : "Restricted"}
+                              </span>
+                            </>
+                          ) : null}
+                          {p.reconciliation_required ? (
+                            <span className="inline-block rounded-full border border-amber-400/45 bg-amber-500/15 px-2 py-0.5 text-[10px] font-semibold text-amber-200">
+                              Reconciliation / Refund Needed
+                            </span>
+                          ) : null}
                           {p.is_test_payment ? (
                             <span className="inline-block rounded-full border border-cyan-400/35 bg-cyan-400/15 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-cyan-200">
                               Test
@@ -496,15 +523,22 @@ export function PaymentsTable() {
                         <div className="inline-flex items-center justify-end gap-2">
                           {canManageVerification ? (
                             <>
-                              <button
-                                type="button"
-                                disabled={actionId !== null || isApproved}
-                                onClick={() => setApproveTarget(p)}
-                                className="inline-flex items-center gap-1 rounded-lg bg-emerald-500/20 px-2.5 py-1.5 text-xs font-semibold text-emerald-300 ring-1 ring-emerald-400/40 hover:bg-emerald-500/30 disabled:opacity-40"
-                              >
-                                <Check className="h-3.5 w-3.5" />
-                                <span>Approve Payment</span>
-                              </button>
+                              {isManual || !isApproved ? (
+                                <button
+                                  type="button"
+                                  disabled={actionId !== null || isApproved}
+                                  onClick={() => setApproveTarget(p)}
+                                  className="inline-flex items-center gap-1 rounded-lg bg-emerald-500/20 px-2.5 py-1.5 text-xs font-semibold text-emerald-300 ring-1 ring-emerald-400/40 hover:bg-emerald-500/30 disabled:opacity-40"
+                                >
+                                  <Check className="h-3.5 w-3.5" />
+                                  <span>Approve Payment</span>
+                                </button>
+                              ) : (
+                                <span className="inline-flex items-center gap-1 rounded-lg border border-emerald-400/30 bg-emerald-500/10 px-2.5 py-1.5 text-xs font-semibold text-emerald-300">
+                                  <CheckCircle2 className="h-3.5 w-3.5" />
+                                  <span>Auto-Approved</span>
+                                </span>
+                              )}
                               <button
                                 type="button"
                                 disabled={actionId !== null || isRejected}

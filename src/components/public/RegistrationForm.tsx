@@ -34,6 +34,11 @@ import {
   PROGRAM_CONFIG,
   TECHNICAL_SKILL_OPTIONS,
 } from "@/config/program";
+import {
+  BEFORE_VERSION_RELOAD_EVENT,
+  GATEWAY_BROADCAST_CHANNEL,
+} from "@/components/public/DeploymentVersionGuard";
+import type { PublicPaymentGatewayConfig } from "@/lib/payment-gateway";
 import type { PublicRegistrationStatus } from "@/lib/registration-cycles";
 import {
   evaluatePasswordChecks,
@@ -69,6 +74,8 @@ type UniqueFieldKey =
   | "github_url"
   | "upi_utr";
 
+const REG_DRAFT_STORAGE_KEY = "perfionix_reg_draft";
+
 function formatFileSize(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
@@ -100,14 +107,32 @@ function formatCountdownParts(targetIso: string | null, nowMs: number | null) {
 }
 
 export function RegistrationForm({
-  cashfreeEnabled = false,
+  cashfreeEnabled = true,
+  initialGatewayConfig,
   initialRegistrationStatus,
 }: {
   cashfreeEnabled?: boolean;
+  initialGatewayConfig?: PublicPaymentGatewayConfig;
   initialRegistrationStatus: PublicRegistrationStatus;
 }) {
   const [regStatus, setRegStatus] = useState<PublicRegistrationStatus>(
     initialRegistrationStatus
+  );
+  const [gatewayConfig, setGatewayConfig] = useState<PublicPaymentGatewayConfig>(
+    () =>
+      initialGatewayConfig ?? {
+        activePaymentGateway: cashfreeEnabled ? "CASHFREE" : "QR",
+        cashfreeEnabled,
+        configVersion: 1,
+        updatedAt: new Date(0).toISOString(),
+        appVersion: process.env.NEXT_PUBLIC_APP_VERSION?.trim() || "dev",
+      }
+  );
+  const [gatewaySyncStatus, setGatewaySyncStatus] = useState<
+    "synced" | "syncing" | "error"
+  >("synced");
+  const [gatewaySwitchNotice, setGatewaySwitchNotice] = useState<string | null>(
+    null
   );
   const [nowMs, setNowMs] = useState<number | null>(null);
   const autoReopenTriggeredRef = useRef<string | null>(null);
@@ -120,8 +145,8 @@ export function RegistrationForm({
     Partial<Record<UniqueFieldKey, string>>
   >({});
 
-  // Payment method controlled by backend env (ENABLE_CASHFREE_PAYMENT)
-  const useCashfree = cashfreeEnabled;
+  // Live database-backed payment gateway toggle (synced across tabs & admin updates)
+  const useCashfree = gatewayConfig.cashfreeEnabled;
 
   // Password creation state
   const [password, setPassword] = useState<string>("");
@@ -162,6 +187,46 @@ export function RegistrationForm({
   );
 
   useEffect(() => {
+    try {
+      const raw = window.sessionStorage.getItem(REG_DRAFT_STORAGE_KEY);
+      if (!raw) return;
+      const parsed = JSON.parse(raw) as {
+        form?: Partial<RegistrationPayload>;
+        branchSelection?: string;
+        customBranch?: string;
+      };
+      if (parsed?.form) {
+        setForm((prev) => ({
+          ...prev,
+          student_name: parsed.form?.student_name ?? prev.student_name,
+          college_name: parsed.form?.college_name ?? prev.college_name,
+          branch: parsed.form?.branch ?? prev.branch,
+          internship_course:
+            parsed.form?.internship_course || DEFAULT_INTERNSHIP_COURSE,
+          mobile: parsed.form?.mobile ?? prev.mobile,
+          email: parsed.form?.email ?? prev.email,
+          linkedin_url: parsed.form?.linkedin_url ?? prev.linkedin_url,
+          github_url: parsed.form?.github_url ?? prev.github_url,
+          technical_skills: Array.isArray(parsed.form?.technical_skills)
+            ? parsed.form.technical_skills
+            : prev.technical_skills,
+        }));
+      }
+      if (typeof parsed?.branchSelection === "string") {
+        setBranchSelection(parsed.branchSelection);
+      }
+      if (typeof parsed?.customBranch === "string") {
+        setCustomBranch(parsed.customBranch);
+      }
+      setResumeNotice(
+        "Your previously entered registration details have been restored. Re-enter your password and re-attach your resume to continue."
+      );
+    } catch {
+      // ignore corrupted session draft
+    }
+  }, []);
+
+  useEffect(() => {
     if (!manualSuccessMessage) return;
     const timer = window.setTimeout(() => {
       router.push("/student/login?registered=1");
@@ -182,14 +247,205 @@ export function RegistrationForm({
     }
   }, []);
 
-  // Poll seat availability cleanly so UI reflects concurrent registrations
+  // Poll seat availability cleanly and refresh on tab focus so UI updates without manual reload
   useEffect(() => {
     void refreshRegistrationStatus();
     const poll = window.setInterval(() => {
       void refreshRegistrationStatus();
-    }, 15000);
-    return () => window.clearInterval(poll);
+    }, 5000);
+    const onFocus = () => {
+      void refreshRegistrationStatus();
+    };
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") {
+        void refreshRegistrationStatus();
+      }
+    };
+    window.addEventListener("focus", onFocus);
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      window.clearInterval(poll);
+      window.removeEventListener("focus", onFocus);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
   }, [refreshRegistrationStatus]);
+
+  const applyLatestGatewayConfig = useCallback(
+    (nextConfig: PublicPaymentGatewayConfig, showNotice = true) => {
+      setGatewayConfig((prev) => {
+        if (
+          nextConfig.configVersion === prev.configVersion &&
+          nextConfig.activePaymentGateway === prev.activePaymentGateway
+        ) {
+          return prev;
+        }
+
+        if (nextConfig.activePaymentGateway !== prev.activePaymentGateway) {
+          setServerError(null);
+          if (nextConfig.cashfreeEnabled) {
+            setScreenshotError(null);
+          }
+          if (showNotice) {
+            setGatewaySwitchNotice(
+              nextConfig.cashfreeEnabled
+                ? "Payment method updated to Cashfree Payment Gateway. Your entered form details have been preserved."
+                : "Payment method updated to PhonePe QR Code Payment. Your entered form details have been preserved."
+            );
+          }
+        }
+        return nextConfig;
+      });
+    },
+    []
+  );
+
+  const syncGatewayConfig = useCallback(
+    async (options?: {
+      showNotice?: boolean;
+      broadcast?: boolean;
+    }): Promise<PublicPaymentGatewayConfig | null> => {
+      if (typeof navigator !== "undefined" && !navigator.onLine) {
+        setGatewaySyncStatus("error");
+        return null;
+      }
+
+      try {
+        const res = await fetch("/api/settings/payment-gateway", {
+          cache: "no-store",
+          headers: { "Cache-Control": "no-cache" },
+        });
+        if (!res.ok) {
+          setGatewaySyncStatus("error");
+          return null;
+        }
+        const latest = (await res.json()) as PublicPaymentGatewayConfig;
+        if (
+          !latest ||
+          (latest.activePaymentGateway !== "CASHFREE" &&
+            latest.activePaymentGateway !== "QR")
+        ) {
+          setGatewaySyncStatus("error");
+          return null;
+        }
+
+        setGatewaySyncStatus("synced");
+        applyLatestGatewayConfig(latest, options?.showNotice ?? true);
+
+        if (options?.broadcast && typeof BroadcastChannel !== "undefined") {
+          try {
+            const channel = new BroadcastChannel(GATEWAY_BROADCAST_CHANNEL);
+            channel.postMessage({
+              type: "GATEWAY_CONFIG_UPDATED",
+              config: latest,
+            });
+            channel.close();
+          } catch {
+            // ignore BroadcastChannel failures
+          }
+        }
+
+        return latest;
+      } catch {
+        setGatewaySyncStatus("error");
+        return null;
+      }
+    },
+    [applyLatestGatewayConfig]
+  );
+
+  // Sync payment gateway configuration across tabs every 10s + focus + visibility + online + BroadcastChannel
+  useEffect(() => {
+    void syncGatewayConfig({ showNotice: true });
+
+    const interval = window.setInterval(() => {
+      if (!isSubmitting) {
+        void syncGatewayConfig({ showNotice: true });
+      }
+    }, 10_000);
+
+    const onFocus = () => {
+      if (!isSubmitting) void syncGatewayConfig({ showNotice: true });
+    };
+    const onOnline = () => {
+      void syncGatewayConfig({ showNotice: true });
+    };
+    const onVisibility = () => {
+      if (document.visibilityState === "visible" && !isSubmitting) {
+        void syncGatewayConfig({ showNotice: true });
+      }
+    };
+
+    window.addEventListener("focus", onFocus);
+    window.addEventListener("online", onOnline);
+    document.addEventListener("visibilitychange", onVisibility);
+
+    let channel: BroadcastChannel | null = null;
+    if (typeof BroadcastChannel !== "undefined") {
+      try {
+        channel = new BroadcastChannel(GATEWAY_BROADCAST_CHANNEL);
+        channel.onmessage = (event: MessageEvent) => {
+          const msg = event?.data as {
+            type?: string;
+            config?: PublicPaymentGatewayConfig;
+          };
+          if (msg?.type === "GATEWAY_CONFIG_UPDATED" && msg.config) {
+            setGatewaySyncStatus("synced");
+            applyLatestGatewayConfig(msg.config, true);
+          }
+        };
+      } catch {
+        channel = null;
+      }
+    }
+
+    return () => {
+      window.clearInterval(interval);
+      window.removeEventListener("focus", onFocus);
+      window.removeEventListener("online", onOnline);
+      document.removeEventListener("visibilitychange", onVisibility);
+      channel?.close();
+    };
+  }, [applyLatestGatewayConfig, isSubmitting, syncGatewayConfig]);
+
+  // Preserve non-sensitive registration form fields before automatic deployment version reloads
+  useEffect(() => {
+    const saveNonSensitiveDraft = () => {
+      try {
+        const hasAnyInput =
+          Boolean(form.student_name.trim()) ||
+          Boolean(form.college_name.trim()) ||
+          Boolean(form.mobile.trim()) ||
+          Boolean(form.email.trim()) ||
+          Boolean(form.linkedin_url.trim()) ||
+          Boolean(form.github_url.trim()) ||
+          Boolean(branchSelection) ||
+          form.technical_skills.length > 0;
+        if (!hasAnyInput) return;
+
+        window.sessionStorage.setItem(
+          REG_DRAFT_STORAGE_KEY,
+          JSON.stringify({
+            form: {
+              ...form,
+              internship_course: DEFAULT_INTERNSHIP_COURSE,
+            },
+            branchSelection,
+            customBranch,
+          })
+        );
+      } catch {
+        // ignore storage quota issues
+      }
+    };
+
+    window.addEventListener(BEFORE_VERSION_RELOAD_EVENT, saveNonSensitiveDraft);
+    return () => {
+      window.removeEventListener(
+        BEFORE_VERSION_RELOAD_EVENT,
+        saveNonSensitiveDraft
+      );
+    };
+  }, [branchSelection, customBranch, form]);
 
   // Countdown tick & automatic IST reopening when nextOpenAt arrives
   useEffect(() => {
@@ -258,6 +514,7 @@ export function RegistrationForm({
     hasValidResume &&
     hasValidScreenshot &&
     hasValidUtr &&
+    gatewaySyncStatus !== "error" &&
     !isSubmitting;
 
   const getFieldError = (key: keyof RegistrationPayload): string | undefined => {
@@ -502,9 +759,36 @@ export function RegistrationForm({
     }
 
     setIsSubmitting(true);
-    setSubmitStage("Validating registration details...");
+    setSubmitStage("Verifying active payment gateway...");
+
+    let keepTransactionLockAfterRedirect = false;
+    window.__perfionixCheckoutInProgress = true;
 
     try {
+      // Always revalidate active payment gateway before initiating registration or payment
+      const latestGateway = await syncGatewayConfig({
+        showNotice: false,
+        broadcast: true,
+      });
+      if (!latestGateway) {
+        setServerError(
+          "Unable to verify the latest payment gateway configuration right now. New payments are temporarily paused—please check your internet connection and try again."
+        );
+        return;
+      }
+
+      if (
+        latestGateway.activePaymentGateway !== gatewayConfig.activePaymentGateway
+      ) {
+        setGatewaySwitchNotice(
+          latestGateway.cashfreeEnabled
+            ? "Administrator switched the payment gateway to Cashfree Checkout. Your entered details are preserved—please click Proceed to Payment to continue."
+            : "Administrator switched the payment gateway to PhonePe QR Code Payment. Please complete the QR payment proof below and click Submit Registration."
+        );
+        return;
+      }
+
+      setSubmitStage("Validating registration details...");
       const uniqueRes = await fetch("/api/register/check-unique", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -580,8 +864,12 @@ export function RegistrationForm({
       let regBody: {
         error?: string;
         message?: string;
+        checkoutId?: string;
         studentId?: string;
         id?: string;
+        recoveredOrderId?: string;
+        gatewayChanged?: boolean;
+        gatewayConfig?: PublicPaymentGatewayConfig;
         registrationClosed?: boolean;
         registrationStatusData?: PublicRegistrationStatus | null;
         fieldErrors?: ValidationErrors;
@@ -592,8 +880,31 @@ export function RegistrationForm({
         regBody = {};
       }
 
+      if (regBody.gatewayConfig) {
+        applyLatestGatewayConfig(regBody.gatewayConfig, false);
+      }
+      if (regBody.gatewayChanged) {
+        setGatewaySwitchNotice(
+          regBody.error ||
+            "The active payment gateway was updated. Your form details are preserved—please review and submit again."
+        );
+        return;
+      }
+
       if (regBody.registrationStatusData) {
         setRegStatus(regBody.registrationStatusData);
+      }
+
+      if (regBody.recoveredOrderId) {
+        try {
+          window.sessionStorage.removeItem(REG_DRAFT_STORAGE_KEY);
+        } catch {
+          // ignore storage errors
+        }
+        window.location.href = `/payment/success?order_id=${encodeURIComponent(
+          regBody.recoveredOrderId
+        )}`;
+        return;
       }
 
       if (!regRes.ok) {
@@ -675,34 +986,85 @@ export function RegistrationForm({
         setUpiUtr("");
         setUtrTouched(false);
         if (screenshotInputRef.current) screenshotInputRef.current.value = "";
+        try {
+          window.sessionStorage.removeItem(REG_DRAFT_STORAGE_KEY);
+        } catch {
+          // ignore storage errors
+        }
         void refreshRegistrationStatus();
         return;
       }
 
-      // Cashfree Hosted Checkout flow
+      // Cashfree Hosted Checkout flow (uses temporary checkoutId before payment succeeds)
+      const checkoutId = regBody.checkoutId;
       const studentId = regBody.studentId || regBody.id;
-      if (!studentId) {
-        setServerError("Registration saved, but student reference was missing.");
+      if (!checkoutId && !studentId) {
+        setServerError(
+          "Temporary registration session could not be initialized."
+        );
         return;
+      }
+
+      try {
+        window.sessionStorage.setItem(
+          REG_DRAFT_STORAGE_KEY,
+          JSON.stringify({
+            form: {
+              ...form,
+              internship_course: DEFAULT_INTERNSHIP_COURSE,
+            },
+            branchSelection,
+            customBranch,
+          })
+        );
+      } catch {
+        // ignore storage quota errors
       }
 
       setSubmitStage("Creating Cashfree payment session...");
       const orderRes = await fetch("/api/payment/create-order", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ studentId }),
+        body: JSON.stringify(checkoutId ? { checkoutId } : { studentId }),
       });
 
       const orderBody = (await orderRes.json().catch(() => ({}))) as {
         orderId?: string;
         paymentSessionId?: string;
+        recoveredOrderId?: string;
+        alreadyCompleted?: boolean;
+        gatewayChanged?: boolean;
+        gatewayConfig?: PublicPaymentGatewayConfig;
         error?: string;
       };
+
+      if (orderBody.gatewayConfig) {
+        applyLatestGatewayConfig(orderBody.gatewayConfig, false);
+      }
+      if (orderBody.gatewayChanged) {
+        setGatewaySwitchNotice(
+          orderBody.error ||
+            "The active payment gateway was changed before checkout initialization. Please review the updated payment section."
+        );
+        return;
+      }
+
+      if (orderBody.recoveredOrderId) {
+        try {
+          window.sessionStorage.removeItem(REG_DRAFT_STORAGE_KEY);
+        } catch {
+          // ignore storage errors
+        }
+        window.location.href = `/payment/success?order_id=${encodeURIComponent(
+          orderBody.recoveredOrderId
+        )}`;
+        return;
+      }
 
       if (!orderRes.ok || !orderBody.paymentSessionId || !orderBody.orderId) {
         setServerError(
           orderBody.error ||
-            "Your registration was saved, but payment could not be initialized. Please click Proceed to Payment to retry."
+            "Your details were retained temporarily, but payment could not be initialized. Please click Proceed to Payment to retry."
         );
         return;
       }
@@ -721,6 +1083,7 @@ export function RegistrationForm({
         return;
       }
 
+      keepTransactionLockAfterRedirect = true;
       const checkoutResult = await cashfree.checkout({
         paymentSessionId: orderBody.paymentSessionId,
         redirectTarget: "_self",
@@ -733,10 +1096,14 @@ export function RegistrationForm({
         return;
       }
     } catch {
+      keepTransactionLockAfterRedirect = false;
       setServerError(
         "Network error while submitting registration. Please try again."
       );
     } finally {
+      if (!keepTransactionLockAfterRedirect) {
+        window.__perfionixCheckoutInProgress = false;
+      }
       setIsSubmitting(false);
       setSubmitStage(null);
     }
@@ -1792,6 +2159,38 @@ export function RegistrationForm({
             </div>
           )}
 
+          {gatewaySwitchNotice ? (
+            <div
+              role="status"
+              className="flex items-start gap-2 rounded-2xl border border-amber-400/40 bg-amber-950/35 p-4 text-sm text-amber-200"
+            >
+              <RefreshCw className="mt-0.5 h-4 w-4 shrink-0 text-amber-300" />
+              <span>{gatewaySwitchNotice}</span>
+            </div>
+          ) : null}
+
+          {gatewaySyncStatus === "error" ? (
+            <div
+              role="alert"
+              className="flex items-start justify-between gap-3 rounded-2xl border border-amber-500/40 bg-amber-950/40 p-4 text-sm text-amber-200"
+            >
+              <div className="flex items-start gap-2">
+                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-amber-300" />
+                <span>
+                  Unable to verify the latest payment gateway configuration. New payment
+                  initiation is temporarily disabled—check your connection and retry.
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => void syncGatewayConfig({ showNotice: true })}
+                className="shrink-0 rounded-lg border border-amber-300/40 bg-amber-400/10 px-3 py-1.5 text-xs font-semibold text-amber-200 hover:bg-amber-400/20"
+              >
+                Retry Sync
+              </button>
+            </div>
+          ) : null}
+
           {resumeNotice ? (
             <div
               role="status"
@@ -1838,7 +2237,7 @@ export function RegistrationForm({
           ) : (
             <button
               type="submit"
-              disabled={isSubmitting}
+              disabled={isSubmitting || gatewaySyncStatus === "error"}
               className="flex w-full items-center justify-center gap-2 rounded-full bg-gradient-to-r from-amber-300 via-yellow-400 to-amber-500 px-6 py-4 text-base font-semibold text-slate-950 shadow-[0_0_25px_rgba(250,204,21,0.28)] transition hover:brightness-105 disabled:cursor-not-allowed disabled:opacity-55 disabled:shadow-none"
             >
               {isSubmitting ? (

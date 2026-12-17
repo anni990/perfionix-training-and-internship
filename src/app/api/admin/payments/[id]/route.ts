@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getAdminSession } from "@/lib/auth";
+import { approvePaymentAndAllocateSeatTx } from "@/lib/payment-approval";
 import { buildPaymentVerificationNotificationEvent } from "@/lib/notification-templates";
 import { isConfirmedPaymentStatus } from "@/lib/payment-status";
 import { prisma } from "@/lib/prisma";
@@ -92,87 +93,49 @@ export async function PATCH(
 
     const result = await runCycleTransaction(async (tx) => {
       if (action === "verify") {
-        await tx.student.update({
-          where: { id: existing.student_id },
-          data: {
-            registration_status: existing.is_test_payment
-              ? existing.student.registration_status
-              : "Confirmed",
-            seat_reserved_until: null,
-          },
-        });
-
-        const updatedPayment = await tx.payment.update({
-          where: { id },
-          data: {
-            status:
-              existing.payment_channel === "CASHFREE" && !existing.screenshot_url
-                ? existing.status
-                : "VERIFIED",
-            verification_status: "APPROVED",
-            approved_at: now,
-            rejected_at: null,
-            verified_at: now,
-            completed_at: existing.completed_at ?? now,
-            verified_by: session.email,
-            reject_reason: null,
-            failure_reason: null,
-          },
-          include: {
-            student: {
-              select: {
-                id: true,
-                student_name: true,
-                email: true,
-                mobile: true,
-                college_name: true,
-                branch: true,
-                internship_course: true,
-                registration_status: true,
-                created_at: true,
-              },
-            },
-          },
-        });
-
-        await tx.paymentVerificationLog.create({
-          data: {
-            payment_id: existing.id,
-            student_id: existing.student_id,
-            action: "APPROVED",
-            previous_status: existing.verification_status,
-            new_status: "APPROVED",
-            admin_email: session.email,
-            reason: "Approved during admin verification.",
-          },
-        });
-
-        const notificationData = buildPaymentVerificationNotificationEvent({
-          studentId: existing.student_id,
+        const approval = await approvePaymentAndAllocateSeatTx(tx, {
           paymentId: existing.id,
+          studentId: existing.student_id,
           studentName: existing.student.student_name,
           studentEmail: existing.student.email,
-          courseName: existing.student.internship_course || "AI/ML",
+          courseName: existing.student.internship_course,
           amount: Number(existing.amount),
-          verificationStatus: "APPROVED",
+          isTestPayment: existing.is_test_payment,
+          paymentChannel: existing.payment_channel,
+          hasScreenshot: Boolean(existing.screenshot_url),
+          existingPaymentStatus: existing.status,
+          existingCompletedAt: existing.completed_at,
+          previousVerificationStatus: existing.verification_status,
+          verifiedBy: session.email,
+          approvalReason: "Approved during admin verification.",
           loginUrl,
+          cycleId: existing.student.cycle_id,
+          allowCapacityOverflow: true,
+          now,
         });
 
-        const notificationEvent = await tx.notificationEvent.create({
-          data: notificationData,
+        const studentSummary = await tx.student.findUniqueOrThrow({
+          where: { id: existing.student_id },
           select: {
             id: true,
-            event_type: true,
-            status: true,
+            student_name: true,
+            email: true,
+            mobile: true,
+            college_name: true,
+            branch: true,
+            internship_course: true,
+            registration_status: true,
             created_at: true,
           },
         });
 
-        if (existing.student.cycle_id) {
-          await reconcileCycleStateTx(tx, now);
-        }
-
-        return { updatedPayment, notificationEvent };
+        return {
+          updatedPayment: {
+            ...approval.payment,
+            student: studentSummary,
+          },
+          notificationEvent: approval.notificationEvent,
+        };
       }
 
       const otherApproved = await tx.payment.findFirst({

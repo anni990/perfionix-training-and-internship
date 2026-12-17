@@ -4,7 +4,8 @@ import type { NextRequest, NextResponse } from "next/server";
 export const CHECKOUT_COOKIE_NAME = "perfionix_checkout";
 
 export interface CheckoutSessionPayload {
-  studentId: string;
+  checkoutId?: string;
+  studentId?: string;
   orderIds: string[];
 }
 
@@ -20,7 +21,8 @@ export async function signCheckoutSession(
   payload: CheckoutSessionPayload
 ): Promise<string> {
   return new SignJWT({
-    studentId: payload.studentId,
+    ...(payload.checkoutId ? { checkoutId: payload.checkoutId } : {}),
+    ...(payload.studentId ? { studentId: payload.studentId } : {}),
     orderIds: payload.orderIds.slice(-15),
   })
     .setProtectedHeader({ alg: "HS256" })
@@ -34,13 +36,23 @@ export async function verifyCheckoutSession(
 ): Promise<CheckoutSessionPayload | null> {
   try {
     const { payload } = await jwtVerify(token, getCheckoutSecret());
-    if (typeof payload.studentId !== "string" || !payload.studentId) {
+    const checkoutId =
+      typeof payload.checkoutId === "string" && payload.checkoutId
+        ? payload.checkoutId
+        : undefined;
+    const studentId =
+      typeof payload.studentId === "string" && payload.studentId
+        ? payload.studentId
+        : undefined;
+
+    if (!checkoutId && !studentId) {
       return null;
     }
+
     const orderIds = Array.isArray(payload.orderIds)
       ? payload.orderIds.filter((v): v is string => typeof v === "string")
       : [];
-    return { studentId: payload.studentId, orderIds };
+    return { checkoutId, studentId, orderIds };
   } catch {
     return null;
   }
@@ -57,12 +69,18 @@ export async function getCheckoutSessionFromRequest(
 export async function attachCheckoutSessionCookie(
   response: NextResponse,
   request: NextRequest,
-  studentId: string,
+  ids: string | { checkoutId?: string; studentId?: string },
   orderId?: string
 ): Promise<void> {
+  const resolved = typeof ids === "string" ? { studentId: ids } : ids;
   const existing = await getCheckoutSessionFromRequest(request);
-  const existingOrderIds =
-    existing && existing.studentId === studentId ? existing.orderIds : [];
+
+  const sameOwner =
+    existing &&
+    ((resolved.checkoutId && existing.checkoutId === resolved.checkoutId) ||
+      (resolved.studentId && existing.studentId === resolved.studentId));
+
+  const existingOrderIds = sameOwner ? existing.orderIds : [];
 
   const nextOrderIds =
     orderId && !existingOrderIds.includes(orderId)
@@ -70,7 +88,8 @@ export async function attachCheckoutSessionCookie(
       : existingOrderIds;
 
   const token = await signCheckoutSession({
-    studentId,
+    checkoutId: resolved.checkoutId ?? existing?.checkoutId,
+    studentId: resolved.studentId ?? existing?.studentId,
     orderIds: nextOrderIds,
   });
 

@@ -19,6 +19,11 @@ enum PaymentChannel {
   CASHFREE
 }
 
+enum ActivePaymentGateway {
+  CASHFREE
+  QR
+}
+
 enum PaymentStatus {
   Pending
   Success
@@ -61,6 +66,14 @@ enum NotificationDeliveryStatus {
   CANCELLED
 }
 
+enum CheckoutDraftStatus {
+  INITIATED
+  PROCESSING
+  FAILED
+  COMPLETED
+  EXPIRED
+}
+
 model RegistrationCycle {
   id              String    @id @default(cuid())
   cycle_number    Int       @unique
@@ -73,10 +86,11 @@ model RegistrationCycle {
   created_at      DateTime  @default(now())
   updated_at      DateTime  @updatedAt
 
-  students        Student[]
-  assignments     Assignment[]
-  doubts          MentorDoubt[]
-  meetings        TrainingMeeting[]
+  students           Student[]
+  assignments        Assignment[]
+  doubts             MentorDoubt[]
+  meetings           TrainingMeeting[]
+  checkout_drafts    PendingRegistrationCheckout[]
 
   @@index([is_open])
   @@index([cycle_number])
@@ -108,9 +122,64 @@ model Student {
   submissions         AssignmentSubmission[]
   doubts              MentorDoubt[]
   notifications       NotificationEvent[]
+  checkout_draft      PendingRegistrationCheckout?
 
   @@index([cycle_id])
   @@index([cycle_id, registration_status, seat_reserved_until])
+}
+
+model PendingRegistrationCheckout {
+  id                      String                 @id @default(cuid())
+  cycle_id                String?
+  student_name            String
+  college_name            String
+  branch                  String
+  internship_course       String?
+  password_hash           String
+  mobile                  String
+  email                   String
+  linkedin_url            String?
+  github_url              String?
+  technical_skills        String[]
+  resume_url              String
+  resume_filename         String
+  status                  CheckoutDraftStatus    @default(INITIATED)
+  seat_reserved_until     DateTime?
+  expires_at              DateTime
+  materialized_student_id String?                @unique
+  created_at              DateTime               @default(now())
+  updated_at              DateTime               @updatedAt
+
+  cycle                   RegistrationCycle?     @relation(fields: [cycle_id], references: [id], onDelete: SetNull)
+  materialized_student    Student?               @relation(fields: [materialized_student_id], references: [id], onDelete: SetNull)
+  orders                  PendingCashfreeOrder[]
+
+  @@index([email])
+  @@index([mobile])
+  @@index([status, expires_at])
+  @@index([cycle_id, seat_reserved_until])
+}
+
+model PendingCashfreeOrder {
+  id                  String                      @id @default(cuid())
+  checkout_id         String
+  cashfree_order_id   String                      @unique
+  cashfree_payment_id String?                     @unique
+  payment_session_id  String
+  amount              Decimal                     @db.Decimal(10, 2)
+  currency            String                      @default("INR")
+  status              PaymentStatus               @default(Pending)
+  is_test_payment     Boolean                     @default(false)
+  payment_method      String?
+  failure_reason      String?
+  created_at          DateTime                    @default(now())
+  completed_at        DateTime?
+  updated_at          DateTime                    @updatedAt
+
+  checkout            PendingRegistrationCheckout @relation(fields: [checkout_id], references: [id], onDelete: Cascade)
+
+  @@index([checkout_id])
+  @@index([status])
 }
 
 model Payment {
@@ -129,22 +198,25 @@ model Payment {
   payment_method      String?
   failure_reason      String?
   screenshot_url      String?
-  reject_reason       String?
-  verified_by         String?
-  created_at          DateTime                  @default(now())
-  completed_at        DateTime?
-  uploaded_at         DateTime                  @default(now())
-  verified_at         DateTime?
-  approved_at         DateTime?
-  rejected_at         DateTime?
+  reject_reason           String?
+  verified_by             String?
+  reconciliation_required Boolean                   @default(false)
+  reconciliation_note     String?
+  created_at              DateTime                  @default(now())
+  completed_at            DateTime?
+  uploaded_at             DateTime                  @default(now())
+  verified_at             DateTime?
+  approved_at             DateTime?
+  rejected_at             DateTime?
 
-  student             Student                   @relation(fields: [student_id], references: [id], onDelete: Cascade)
-  verification_logs   PaymentVerificationLog[]
-  notifications       NotificationEvent[]
+  student                 Student                   @relation(fields: [student_id], references: [id], onDelete: Cascade)
+  verification_logs       PaymentVerificationLog[]
+  notifications           NotificationEvent[]
 
   @@index([status])
   @@index([verification_status])
   @@index([payment_channel])
+  @@index([reconciliation_required])
   @@index([student_id])
   @@index([created_at])
   @@index([uploaded_at])
@@ -313,4 +385,13 @@ model Admin {
   id            String @id @default(cuid())
   email         String @unique
   password_hash String
+}
+
+model PaymentGatewaySettings {
+  id                   String               @id @default("default")
+  activePaymentGateway ActivePaymentGateway @default(CASHFREE) @map("active_payment_gateway")
+  configVersion        Int                  @default(1) @map("config_version")
+  updatedBy            String?              @map("updated_by")
+  createdAt            DateTime             @default(now()) @map("created_at")
+  updatedAt            DateTime             @updatedAt @map("updated_at")
 }

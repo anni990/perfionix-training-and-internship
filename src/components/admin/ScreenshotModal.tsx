@@ -24,6 +24,8 @@ export interface PaymentRecordForModal {
   is_test_payment?: boolean;
   reject_reason: string | null;
   verified_by?: string | null;
+  reconciliation_required?: boolean;
+  reconciliation_note?: string | null;
   created_at?: string;
   completed_at?: string | null;
   uploaded_at: string;
@@ -183,12 +185,51 @@ export function ScreenshotModal({
                   <span className="text-slate-400">Gateway Status</span>
                   <span className="font-semibold text-white">{formatPaymentStatusLabel(payment.status)}</span>
                 </div>
-                <div className="flex justify-between gap-3">
+                <div className="flex justify-between gap-3 border-b border-white/10 pb-2">
                   <span className="text-slate-400">Verification Status</span>
                   <span className="font-semibold text-amber-300">
-                    {payment.verification_status || "PENDING"}
+                    {payment.verification_status === "APPROVED"
+                      ? "Approved"
+                      : payment.verification_status === "REJECTED"
+                        ? "Rejected"
+                        : "Pending Verification"}
                   </span>
                 </div>
+                <div className="flex justify-between gap-3 border-b border-white/10 pb-2">
+                  <span className="text-slate-400">Verification Type</span>
+                  <span className="font-semibold text-cyan-200">
+                    {isApproved
+                      ? payment.verified_by === "Cashfree Auto-Verified"
+                        ? "Automatically Verified"
+                        : "Manually Verified"
+                      : "Awaiting Verification"}
+                  </span>
+                </div>
+                <div className="flex justify-between gap-3 border-b border-white/10 pb-2">
+                  <span className="text-slate-400">Seat Allocation</span>
+                  <span className="font-semibold text-emerald-300">
+                    {payment.student.registration_status === "Confirmed"
+                      ? "Confirmed"
+                      : payment.reconciliation_required
+                        ? "Reconciliation Required"
+                        : "Pending"}
+                  </span>
+                </div>
+                <div className="flex justify-between gap-3">
+                  <span className="text-slate-400">Student Dashboard Access</span>
+                  <span className="font-semibold text-emerald-300">
+                    {!payment.is_test_payment &&
+                    isApproved &&
+                    payment.student.registration_status === "Confirmed"
+                      ? "Granted"
+                      : "Restricted"}
+                  </span>
+                </div>
+                {payment.reconciliation_required && payment.reconciliation_note ? (
+                  <p className="rounded-lg border border-amber-400/35 bg-amber-950/35 p-2.5 text-xs text-amber-200">
+                    {payment.reconciliation_note}
+                  </p>
+                ) : null}
               </div>
             )}
           </div>
@@ -226,7 +267,7 @@ export function ScreenshotModal({
 
           {onApprove || onReject || onDeleteStudent ? (
             <div className="flex flex-wrap items-center gap-2">
-              {(isManual || canApproveGateway) && onApprove ? (
+              {(isManual || (canApproveGateway && !isApproved)) && onApprove ? (
                 <button
                   type="button"
                   disabled={busy || isApproved}

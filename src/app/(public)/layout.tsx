@@ -3,6 +3,7 @@ import { SceneShell } from "@/components/3d/SceneShell";
 import { Footer } from "@/components/layout/Footer";
 import { Navbar } from "@/components/layout/Navbar";
 import { SmoothScrollProvider } from "@/components/layout/SmoothScrollProvider";
+import { DeploymentVersionGuard } from "@/components/public/DeploymentVersionGuard";
 
 export default function PublicLayout({
   children,
@@ -12,6 +13,7 @@ export default function PublicLayout({
   return (
     <SmoothScrollProvider>
       <div className="relative min-h-screen flex flex-col">
+        <DeploymentVersionGuard />
         <SceneShell />
         <CustomCursor />
         <Navbar />

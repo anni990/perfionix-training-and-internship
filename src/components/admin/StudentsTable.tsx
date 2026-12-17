@@ -42,6 +42,9 @@ interface StudentPaymentSummary {
   id: string;
   payment_channel: "MANUAL_QR" | "CASHFREE";
   status: string;
+  verification_status?: "PENDING" | "APPROVED" | "REJECTED";
+  reconciliation_required?: boolean;
+  reconciliation_note?: string | null;
   is_test_payment?: boolean;
   amount: number;
   currency?: string;
@@ -491,8 +494,11 @@ export function StudentsTable() {
                 {students.map((s) => {
                   const latestPayment = s.payments[0];
                   const isManual = latestPayment?.payment_channel === "MANUAL_QR";
-                  const isVerified = isConfirmedPaymentStatus(latestPayment?.status);
+                  const isVerified =
+                    latestPayment?.verification_status === "APPROVED" ||
+                    isConfirmedPaymentStatus(latestPayment?.status);
                   const isRejected =
+                    latestPayment?.verification_status === "REJECTED" ||
                     latestPayment?.status === "REJECTED" ||
                     latestPayment?.status === "Rejected";
                   const isChecked = selectedIds.includes(s.id);
@@ -657,6 +663,19 @@ export function StudentsTable() {
                               >
                                 {formatPaymentStatusLabel(latestPayment.status)}
                               </span>
+                              {latestPayment.verification_status === "APPROVED" ? (
+                                <span className="inline-block rounded-full border border-emerald-400/35 bg-emerald-400/15 px-2 py-0.5 text-[10px] font-semibold text-emerald-300">
+                                  {!isManual &&
+                                  latestPayment.verified_by === "Cashfree Auto-Verified"
+                                    ? "Approved · Auto"
+                                    : "Approved"}
+                                </span>
+                              ) : null}
+                              {latestPayment.reconciliation_required ? (
+                                <span className="inline-block rounded-full border border-amber-400/45 bg-amber-500/15 px-2 py-0.5 text-[10px] font-semibold text-amber-200">
+                                  Reconciliation Needed
+                                </span>
+                              ) : null}
                               {latestPayment.is_test_payment ? (
                                 <span className="inline-block rounded-full border border-cyan-400/35 bg-cyan-400/15 px-1.5 py-0.5 text-[10px] font-semibold uppercase text-cyan-200">
                                   Test

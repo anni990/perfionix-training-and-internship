@@ -2352,7 +2352,9 @@ export function StudentDashboardClient({
                   <div>
                     <p className="text-xs text-slate-400">Payment Verified By</p>
                     <p className="mt-0.5 text-xs text-slate-300">
-                      {latestPayment?.verified_by || "Perfionix Admin"}
+                      {latestPayment?.verified_by === "Cashfree Auto-Verified"
+                        ? "Cashfree (Automatically Verified)"
+                        : latestPayment?.verified_by || "Perfionix Admin"}
                       {latestPayment?.approved_at
                         ? ` (${new Date(latestPayment.approved_at).toLocaleDateString("en-IN")})`
                         : ""}

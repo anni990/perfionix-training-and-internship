@@ -21,6 +21,7 @@ export function StudentLoginForm() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const justRegistered = searchParams.get("registered") === "1";
+  const paidChannel = searchParams.get("paid");
   const justActivated = searchParams.get("activated") === "1";
   const sessionRevoked = searchParams.get("revoked") === "1";
   const nextPath = searchParams.get("next");
@@ -130,8 +131,9 @@ export function StudentLoginForm() {
             >
               <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-400" />
               <span>
-                Registration Successful! Your registration has been submitted. Sign in
-                below to track your payment verification and enrollment status.
+                {paidChannel === "cashfree"
+                  ? "Payment successful! Your registration has been confirmed, and your seat has been reserved. Sign in below to access your student dashboard."
+                  : "Registration Successful! Your registration has been submitted. Sign in below to track your payment verification and enrollment status."}
               </span>
             </div>
           ) : null}

@@ -1,4 +1,5 @@
 import type { Prisma, RegistrationCycle } from "@prisma/client";
+import { getConfiguredProgramFeeInr } from "@/lib/cashfree";
 import { formatDateToIstDisplay } from "@/lib/ist-time";
 import { prisma } from "@/lib/prisma";
 
@@ -44,20 +45,35 @@ export async function releaseExpiredReservationsInCycle(
   cycleId: string,
   now: Date
 ): Promise<number> {
-  const result = await tx.student.updateMany({
-    where: {
-      cycle_id: cycleId,
-      registration_status: "Pending",
-      seat_reserved_until: {
-        not: null,
-        lte: now,
+  const [studentRes, checkoutRes] = await Promise.all([
+    tx.student.updateMany({
+      where: {
+        cycle_id: cycleId,
+        registration_status: "Pending",
+        seat_reserved_until: {
+          not: null,
+          lte: now,
+        },
       },
-    },
-    data: {
-      seat_reserved_until: null,
-    },
-  });
-  return result.count;
+      data: {
+        seat_reserved_until: null,
+      },
+    }),
+    tx.pendingRegistrationCheckout.updateMany({
+      where: {
+        cycle_id: cycleId,
+        materialized_student_id: null,
+        seat_reserved_until: {
+          not: null,
+          lte: now,
+        },
+      },
+      data: {
+        seat_reserved_until: null,
+      },
+    }),
+  ]);
+  return studentRes.count + checkoutRes.count;
 }
 
 export async function ensureAndLockLatestCycle(
@@ -101,60 +117,278 @@ export async function countOccupiedSeatsInCycle(
   tx: Prisma.TransactionClient | typeof prisma,
   cycleId: string,
   now: Date,
-  excludeStudentId?: string
+  excludeStudentId?: string,
+  excludeCheckoutId?: string
 ): Promise<{
   confirmedCount: number;
   reservedCount: number;
+  activeHoldCount: number;
   occupiedCount: number;
 }> {
-  const rows = await tx.$queryRaw<
-    Array<{ confirmed_count: number; reserved_count: number }>
-  >`
-    SELECT
-      COALESCE(COUNT(*) FILTER (WHERE s.registration_status::text = 'Confirmed'), 0)::int AS confirmed_count,
-      COALESCE(
-        COUNT(*) FILTER (
-          WHERE s.registration_status::text = 'Pending'
-            AND (
-              (s.seat_reserved_until IS NOT NULL AND s.seat_reserved_until > ${now})
-              OR EXISTS (
+  const [studentRows, checkoutRows] = await Promise.all([
+    tx.$queryRaw<
+      Array<{
+        confirmed_count: number;
+        reserved_count: number;
+        active_hold_count: number;
+      }>
+    >`
+      SELECT
+        COALESCE(
+          COUNT(*) FILTER (
+            WHERE s.registration_status::text = 'Confirmed'
+              OR (
+                s.registration_status::text <> 'Failed'
+                AND EXISTS (
+                  SELECT 1 FROM "Payment" p
+                  WHERE p.student_id = s.id
+                    AND p.verification_status::text = 'APPROVED'
+                )
+              )
+          ),
+          0
+        )::int AS confirmed_count,
+        COALESCE(
+          COUNT(*) FILTER (
+            WHERE s.registration_status::text = 'Pending'
+              AND NOT EXISTS (
                 SELECT 1 FROM "Payment" p
                 WHERE p.student_id = s.id
-                  AND (
-                    (p.payment_channel::text = 'MANUAL_QR' AND p.status::text = 'PENDING_VERIFICATION')
-                    OR (
-                      p.payment_channel::text = 'CASHFREE'
-                      AND p.status::text IN ('Success', 'SUCCESS')
-                      AND p.verification_status::text = 'PENDING'
-                      AND p.is_test_payment = false
-                    )
-                  )
+                  AND p.verification_status::text = 'APPROVED'
               )
-            )
-        ),
-        0
-      )::int AS reserved_count
-    FROM "Student" s
-    WHERE s.cycle_id = ${cycleId}
-      AND (${excludeStudentId ?? null}::text IS NULL OR s.id <> ${excludeStudentId ?? null})
-  `;
+              AND (
+                (s.seat_reserved_until IS NOT NULL AND s.seat_reserved_until > ${now})
+                OR EXISTS (
+                  SELECT 1 FROM "Payment" p
+                  WHERE p.student_id = s.id
+                    AND (
+                      (p.payment_channel::text = 'MANUAL_QR' AND p.status::text = 'PENDING_VERIFICATION')
+                      OR (
+                        p.payment_channel::text = 'CASHFREE'
+                        AND p.status::text IN ('Success', 'SUCCESS')
+                        AND p.verification_status::text = 'PENDING'
+                        AND p.is_test_payment = false
+                      )
+                    )
+                )
+              )
+          ),
+          0
+        )::int AS reserved_count,
+        COALESCE(
+          COUNT(*) FILTER (
+            WHERE s.registration_status::text = 'Pending'
+              AND s.seat_reserved_until IS NOT NULL
+              AND s.seat_reserved_until > ${now}
+          ),
+          0
+        )::int AS active_hold_count
+      FROM "Student" s
+      WHERE s.cycle_id = ${cycleId}
+        AND (${excludeStudentId ?? null}::text IS NULL OR s.id <> ${excludeStudentId ?? null})
+    `,
+    tx.$queryRaw<Array<{ checkout_reserved_count: number }>>`
+      SELECT
+        COALESCE(COUNT(*), 0)::int AS checkout_reserved_count
+      FROM "PendingRegistrationCheckout" c
+      WHERE c.cycle_id = ${cycleId}
+        AND c.materialized_student_id IS NULL
+        AND c.status::text IN ('INITIATED', 'PROCESSING')
+        AND c.seat_reserved_until IS NOT NULL
+        AND c.seat_reserved_until > ${now}
+        AND (${excludeCheckoutId ?? null}::text IS NULL OR c.id <> ${excludeCheckoutId ?? null})
+    `,
+  ]);
 
-  const confirmedCount = Number(rows[0]?.confirmed_count ?? 0);
-  const reservedCount = Number(rows[0]?.reserved_count ?? 0);
+  const confirmedCount = Number(studentRows[0]?.confirmed_count ?? 0);
+  const checkoutHolds = Number(checkoutRows[0]?.checkout_reserved_count ?? 0);
+  const reservedCount = Number(studentRows[0]?.reserved_count ?? 0) + checkoutHolds;
+  const activeHoldCount =
+    Number(studentRows[0]?.active_hold_count ?? 0) + checkoutHolds;
 
   return {
     confirmedCount,
     reservedCount,
-    occupiedCount: confirmedCount + reservedCount,
+    activeHoldCount,
+    occupiedCount: confirmedCount,
   };
+}
+
+async function isCashfreeGatewayActiveInTx(
+  tx: Prisma.TransactionClient | typeof prisma
+): Promise<boolean> {
+  const row = await tx.paymentGatewaySettings.findUnique({
+    where: { id: "default" },
+    select: { activePaymentGateway: true },
+  });
+  return (row?.activePaymentGateway ?? "CASHFREE") === "CASHFREE";
+}
+
+export async function syncPendingCashfreeApprovalsInCycleTx(
+  tx: Prisma.TransactionClient,
+  cycleId: string,
+  maxLimit: number,
+  now: Date,
+  cashfreeActive?: boolean
+): Promise<number> {
+  const isCashfree =
+    typeof cashfreeActive === "boolean"
+      ? cashfreeActive
+      : await isCashfreeGatewayActiveInTx(tx);
+  if (!isCashfree) {
+    return 0;
+  }
+
+  const minFee = getConfiguredProgramFeeInr();
+  const candidates = await tx.payment.findMany({
+    where: {
+      payment_channel: "CASHFREE",
+      status: { in: ["Success", "SUCCESS"] },
+      verification_status: "PENDING",
+      is_test_payment: false,
+      reconciliation_required: false,
+      student: {
+        registration_status: { not: "Failed" },
+      },
+    },
+    include: {
+      student: {
+        select: {
+          id: true,
+          cycle_id: true,
+          registration_status: true,
+          seat_reserved_until: true,
+        },
+      },
+    },
+    orderBy: [{ completed_at: "asc" }, { created_at: "asc" }],
+  });
+
+  if (candidates.length === 0) return 0;
+
+  let { confirmedCount } = await countOccupiedSeatsInCycle(tx, cycleId, now);
+  let approvedCount = 0;
+
+  for (const p of candidates) {
+    if (p.is_test_payment) {
+      // Never auto-confirm or allocate cohort seats for future ₹1 test transactions
+      continue;
+    }
+
+    if (Number(p.amount) < minFee) continue;
+
+    const belongsToActiveCycle = p.student.cycle_id === cycleId;
+
+    if (
+      belongsToActiveCycle &&
+      p.student.registration_status !== "Confirmed" &&
+      confirmedCount >= maxLimit
+    ) {
+      await tx.payment.update({
+        where: { id: p.id },
+        data: {
+          reconciliation_required: true,
+          reconciliation_note:
+            "Paid Cashfree order exceeded available batch seats during DB synchronization. Review for reconciliation or refund.",
+        },
+      });
+      if (p.student.seat_reserved_until) {
+        await tx.student.update({
+          where: { id: p.student_id },
+          data: { seat_reserved_until: null },
+        });
+      }
+      continue;
+    }
+
+    await tx.student.update({
+      where: { id: p.student_id },
+      data: {
+        registration_status: "Confirmed",
+        seat_reserved_until: null,
+      },
+    });
+
+    await tx.payment.update({
+      where: { id: p.id },
+      data: {
+        verification_status: "APPROVED",
+        verified_by: "Cashfree Auto-Verified",
+        verified_at: p.verified_at ?? now,
+        approved_at: p.approved_at ?? p.completed_at ?? now,
+        reconciliation_required: false,
+        reconciliation_note: null,
+      },
+    });
+
+    await tx.paymentVerificationLog.create({
+      data: {
+        payment_id: p.id,
+        student_id: p.student_id,
+        action: "APPROVED",
+        previous_status: "PENDING",
+        new_status: "APPROVED",
+        admin_email: "Cashfree Auto-Verified",
+        reason: "Automatically approved from paid Cashfree DB record.",
+      },
+    });
+
+    // Supersede earlier abandoned Pending Cashfree retry attempts on the same student
+    await tx.payment.updateMany({
+      where: {
+        student_id: p.student_id,
+        id: { not: p.id },
+        payment_channel: "CASHFREE",
+        status: { in: ["Pending", "PENDING"] },
+        verification_status: "PENDING",
+      },
+      data: {
+        status: "Failed",
+        failure_reason: "Superseded by completed payment.",
+      },
+    });
+
+    if (belongsToActiveCycle && p.student.registration_status !== "Confirmed") {
+      confirmedCount += 1;
+    }
+    approvedCount += 1;
+  }
+
+  return approvedCount;
 }
 
 export async function reconcileCycleStateTx(
   tx: Prisma.TransactionClient,
-  now: Date = new Date()
+  now: Date = new Date(),
+  cashfreeActive?: boolean
 ): Promise<CycleSnapshot> {
   let cycle = await ensureAndLockLatestCycle(tx);
   await releaseExpiredReservationsInCycle(tx, cycle.id, now);
+
+  // Attach any pre-cycle legacy approved/confirmed students (cycle_id IS NULL) to Batch 01
+  if (cycle.cycle_number === 1) {
+    await tx.student.updateMany({
+      where: {
+        cycle_id: null,
+        OR: [
+          { registration_status: "Confirmed" },
+          {
+            registration_status: { not: "Failed" },
+            payments: { some: { verification_status: "APPROVED" } },
+          },
+        ],
+      },
+      data: { cycle_id: cycle.id },
+    });
+  }
+
+  await syncPendingCashfreeApprovalsInCycleTx(
+    tx,
+    cycle.id,
+    cycle.max_limit,
+    now,
+    cashfreeActive
+  );
 
   let counts = await countOccupiedSeatsInCycle(tx, cycle.id, now);
 
@@ -182,7 +416,12 @@ export async function reconcileCycleStateTx(
           next_open_at: null,
         },
       });
-      counts = { confirmedCount: 0, reservedCount: 0, occupiedCount: 0 };
+      counts = {
+        confirmedCount: 0,
+        reservedCount: 0,
+        activeHoldCount: 0,
+        occupiedCount: 0,
+      };
     } else {
       cycle = await tx.registrationCycle.update({
         where: { id: cycle.id },
@@ -257,7 +496,15 @@ export async function getPublicRegistrationStatus(): Promise<PublicRegistrationS
     return buildPublicRegistrationStatus(snapshot);
   }
 
-  const [counts, expiredCount] = await Promise.all([
+  const cashfreeActive = await isCashfreeGatewayActiveInTx(prisma);
+
+  const [
+    counts,
+    expiredStudents,
+    expiredCheckouts,
+    legacyNullApprovedCount,
+    pendingCashfreeSyncCount,
+  ] = await Promise.all([
     countOccupiedSeatsInCycle(prisma, latest.id, now),
     prisma.student.count({
       where: {
@@ -266,7 +513,43 @@ export async function getPublicRegistrationStatus(): Promise<PublicRegistrationS
         seat_reserved_until: { not: null, lte: now },
       },
     }),
+    prisma.pendingRegistrationCheckout.count({
+      where: {
+        cycle_id: latest.id,
+        materialized_student_id: null,
+        seat_reserved_until: { not: null, lte: now },
+      },
+    }),
+    latest.cycle_number === 1
+      ? prisma.student.count({
+          where: {
+            cycle_id: null,
+            OR: [
+              { registration_status: "Confirmed" },
+              {
+                registration_status: { not: "Failed" },
+                payments: { some: { verification_status: "APPROVED" } },
+              },
+            ],
+          },
+        })
+      : Promise.resolve(0),
+    cashfreeActive
+      ? prisma.payment.count({
+          where: {
+            payment_channel: "CASHFREE",
+            status: { in: ["Success", "SUCCESS"] },
+            verification_status: "PENDING",
+            is_test_payment: false,
+            reconciliation_required: false,
+            student: {
+              registration_status: { not: "Failed" },
+            },
+          },
+        })
+      : Promise.resolve(0),
   ]);
+  const expiredCount = expiredStudents + expiredCheckouts;
 
   const needsReopenOrRollover =
     latest.next_open_at !== null && now.getTime() >= latest.next_open_at.getTime();
@@ -276,6 +559,8 @@ export async function getPublicRegistrationStatus(): Promise<PublicRegistrationS
   // Avoid acquiring FOR UPDATE locks on read-only polls unless state reconciliation is needed
   if (
     expiredCount > 0 ||
+    legacyNullApprovedCount > 0 ||
+    pendingCashfreeSyncCount > 0 ||
     needsReopenOrRollover ||
     latest.is_open !== expectedIsOpen
   ) {

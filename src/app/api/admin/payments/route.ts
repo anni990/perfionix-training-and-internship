@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import type { Prisma } from "@prisma/client";
 import { getAdminSession } from "@/lib/auth";
+import { isCashfreeGatewayActive } from "@/lib/payment-gateway";
+import { getPublicRegistrationStatus } from "@/lib/registration-cycles";
 import {
   ALL_FAILED_OR_REJECTED_STATUSES,
   ALL_PENDING_STATUSES,
@@ -53,6 +55,10 @@ export async function GET(request: NextRequest) {
   }
 
   try {
+    if (await isCashfreeGatewayActive()) {
+      await getPublicRegistrationStatus().catch(() => {});
+    }
+
     const params = request.nextUrl.searchParams;
     const page = Math.max(1, Number(params.get("page") || "1") || 1);
     const limit = Math.min(50, Math.max(5, Number(params.get("limit") || "15") || 15));

@@ -10,9 +10,16 @@ import {
 import {
   getConfiguredProgramFeeInr,
   getEffectiveCheckoutAmount,
-  isCashfreePaymentEnabled,
 } from "@/lib/cashfree";
-import { attachCheckoutSessionCookie } from "@/lib/checkout-session";
+import { getPublicPaymentGatewayConfig } from "@/lib/payment-gateway";
+import {
+  attachCheckoutSessionCookie,
+  getCheckoutSessionFromRequest,
+} from "@/lib/checkout-session";
+import {
+  cleanupExpiredCheckouts,
+  recoverPaidCheckoutForContact,
+} from "@/lib/checkout-cleanup";
 import {
   PENDING_VERIFICATION_STATUSES,
   SUCCESS_PAYMENT_STATUSES,
@@ -66,7 +73,8 @@ export async function POST(request: NextRequest) {
   try {
     const formData = await request.formData();
 
-    const cashfreeEnabled = isCashfreePaymentEnabled();
+    const gatewayConfig = await getPublicPaymentGatewayConfig();
+    const cashfreeEnabled = gatewayConfig.cashfreeEnabled;
     const expectedChannel: "MANUAL_QR" | "CASHFREE" = cashfreeEnabled
       ? "CASHFREE"
       : "MANUAL_QR";
@@ -79,8 +87,10 @@ export async function POST(request: NextRequest) {
       return NextResponse.json(
         {
           error: cashfreeEnabled
-            ? "Manual QR payment is currently disabled. Please complete payment via Cashfree Checkout."
-            : "Cashfree payment gateway is currently disabled. Please complete payment via Manual QR.",
+            ? "Payment gateway was switched to Cashfree Checkout. Your form details are preserved—please proceed with Cashfree."
+            : "Payment gateway was switched to QR Code Payment. Please scan the QR code and upload your payment screenshot.",
+          gatewayChanged: true,
+          gatewayConfig,
         },
         { status: 400 }
       );
@@ -252,6 +262,31 @@ export async function POST(request: NextRequest) {
 
     const normalizedUnique = normalizeUniqueStudentValues(payload);
 
+    if (paymentChannel === "CASHFREE") {
+      // Trigger bounded cleanup of old expired drafts + unused Cloudinary resumes
+      void cleanupExpiredCheckouts(5).catch(() => {});
+
+      // Recover any silent/disconnected Cashfree payment that actually completed before allowing a duplicate attempt
+      const recovered = await recoverPaidCheckoutForContact(normalizedUnique);
+      if (recovered?.materialized) {
+        const res = NextResponse.json(
+          {
+            error:
+              "Your previous payment was already completed at Cashfree. Your registration has been recovered—please sign in to your student account.",
+            recoveredOrderId: recovered.payment.cashfree_order_id,
+          },
+          { status: 409 }
+        );
+        await attachCheckoutSessionCookie(
+          res,
+          request,
+          { studentId: recovered.student.id },
+          recovered.payment.cashfree_order_id ?? undefined
+        );
+        return res;
+      }
+    }
+
     const orClauses = [
       normalizedUnique.mobile ? { mobile: normalizedUnique.mobile } : null,
       normalizedUnique.email ? { email: normalizedUnique.email } : null,
@@ -263,6 +298,7 @@ export async function POST(request: NextRequest) {
         : null,
     ].filter((c): c is NonNullable<typeof c> => c !== null);
 
+    // Check uniqueness strictly against permanent Student records (never block on failed/cancelled checkouts)
     const matchedStudents =
       orClauses.length > 0
         ? await prisma.student.findMany({
@@ -288,33 +324,26 @@ export async function POST(request: NextRequest) {
           })
         : [];
 
-    const hasPendingManualVerification =
-      matchedStudents.length === 1 &&
-      matchedStudents[0].payments.some((p) =>
-        PENDING_VERIFICATION_STATUSES.includes(p.status)
-      );
+    if (matchedStudents.length > 0) {
+      const hasPendingManualVerification =
+        matchedStudents.length === 1 &&
+        matchedStudents[0].payments.some((p) =>
+          PENDING_VERIFICATION_STATUSES.includes(p.status)
+        );
 
-    if (hasPendingManualVerification) {
-      return NextResponse.json(
-        {
-          error:
-            "Your registration and payment screenshot have already been submitted and are pending admin verification.",
-          fieldErrors: {
-            email: "A registration with this email is already pending verification.",
+      if (hasPendingManualVerification) {
+        return NextResponse.json(
+          {
+            error:
+              "Your registration and payment screenshot have already been submitted and are pending admin verification.",
+            fieldErrors: {
+              email: "A registration with this email is already pending verification.",
+            },
           },
-        },
-        { status: 409 }
-      );
-    }
+          { status: 409 }
+        );
+      }
 
-    const canResumeExisting =
-      matchedStudents.length === 1 &&
-      matchedStudents[0].registration_status !== "Confirmed" &&
-      matchedStudents[0].payments.length === 0 &&
-      normalizeEmail(matchedStudents[0].email) === normalizedUnique.email &&
-      normalizeMobile(matchedStudents[0].mobile) === normalizedUnique.mobile;
-
-    if (matchedStudents.length > 0 && !canResumeExisting) {
       const duplicates = await findStudentDuplicates(normalizedUnique);
       const safeDuplicates =
         Object.keys(duplicates).length > 0
@@ -326,13 +355,30 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    const checkoutSession =
+      paymentChannel === "CASHFREE"
+        ? await getCheckoutSessionFromRequest(request)
+        : null;
+
+    const existingDraft =
+      paymentChannel === "CASHFREE" && checkoutSession?.checkoutId
+        ? await prisma.pendingRegistrationCheckout.findFirst({
+            where: {
+              id: checkoutSession.checkoutId,
+              materialized_student_id: null,
+            },
+          })
+        : null;
+
     // Pre-flight FCFS capacity & open check before uploading files to Cloudinary
     const preflightStatus = await getPublicRegistrationStatus();
     const existingHasActiveReservation =
-      canResumeExisting &&
-      matchedStudents[0].cycle_id === preflightStatus.cycleId &&
-      matchedStudents[0].seat_reserved_until !== null &&
-      matchedStudents[0].seat_reserved_until.getTime() > Date.now();
+      Boolean(existingDraft) &&
+      existingDraft?.cycle_id === preflightStatus.cycleId &&
+      existingDraft?.seat_reserved_until !== null &&
+      existingDraft !== null &&
+      existingDraft.seat_reserved_until !== null &&
+      existingDraft.seat_reserved_until.getTime() > Date.now();
 
     if (
       preflightStatus.manuallyClosed ||
@@ -369,7 +415,7 @@ export async function POST(request: NextRequest) {
     const effectiveCheckout = getEffectiveCheckoutAmount();
     const manualFeeInr = getConfiguredProgramFeeInr();
 
-    const studentWriteData = {
+    const commonProfileData = {
       student_name: payload.student_name,
       college_name: payload.college_name,
       branch: payload.branch,
@@ -382,7 +428,6 @@ export async function POST(request: NextRequest) {
       technical_skills: payload.technical_skills,
       resume_url: storedResume.url,
       resume_filename: storedResume.filename,
-      registration_status: "Pending" as const,
     };
 
     const result = await runCycleTransaction(async (tx) => {
@@ -393,45 +438,22 @@ export async function POST(request: NextRequest) {
         throw new RegistrationClosedError("Registration is currently closed.");
       }
 
-      const excludeId = canResumeExisting ? matchedStudents[0].id : undefined;
-      const otherOccupied = excludeId
-        ? await countOccupiedSeatsInCycle(tx, snapshot.cycle.id, now, excludeId)
-        : {
-            confirmedCount: snapshot.confirmedCount,
-            reservedCount: snapshot.reservedCount,
-            occupiedCount: snapshot.occupiedCount,
-          };
-
-      if (otherOccupied.occupiedCount >= snapshot.cycle.max_limit) {
-        throw new RegistrationClosedError(
-          `Registration is closed. All ${snapshot.cycle.max_limit} seats for the current training batch have been filled.`
-        );
-      }
-
-      const txStudentData = {
-        ...studentWriteData,
-        cycle_id: snapshot.cycle.id,
-        seat_reserved_until:
-          paymentChannel === "CASHFREE" ? getReservationExpiryDate(now) : null,
-      };
-
-      let student;
-      let previousResumeUrl: string | null = null;
-
-      if (canResumeExisting) {
-        previousResumeUrl = matchedStudents[0].resume_url;
-        student = await tx.student.update({
-          where: { id: matchedStudents[0].id },
-          data: txStudentData,
-        });
-      } else {
-        student = await tx.student.create({
-          data: txStudentData,
-        });
-      }
-
-      let paymentId: string | null = null;
       if (paymentChannel === "MANUAL_QR") {
+        if (snapshot.occupiedCount >= snapshot.cycle.max_limit) {
+          throw new RegistrationClosedError(
+            `Registration is closed. All ${snapshot.cycle.max_limit} seats for the current training batch have been filled.`
+          );
+        }
+
+        const student = await tx.student.create({
+          data: {
+            ...commonProfileData,
+            registration_status: "Pending",
+            cycle_id: snapshot.cycle.id,
+            seat_reserved_until: null,
+          },
+        });
+
         const payment = await tx.payment.create({
           data: {
             student_id: student.id,
@@ -446,30 +468,121 @@ export async function POST(request: NextRequest) {
             upi_utr: normalizedUtr,
           },
         });
-        paymentId = payment.id;
+
+        const afterOccupiedCount = snapshot.confirmedCount;
+        const updatedStatus = buildPublicRegistrationStatus({
+          cycle: snapshot.cycle,
+          confirmedCount: snapshot.confirmedCount,
+          reservedCount: snapshot.reservedCount + 1,
+          occupiedCount: afterOccupiedCount,
+          availableSeats: Math.max(
+            0,
+            snapshot.cycle.max_limit - afterOccupiedCount
+          ),
+        });
+
+        return {
+          mode: "MANUAL_QR" as const,
+          student,
+          paymentId: payment.id,
+          previousResumeUrl: null,
+          updatedStatus,
+        };
       }
 
-      const afterOccupiedCount = otherOccupied.occupiedCount + 1;
-      const reachedLimit = afterOccupiedCount >= snapshot.cycle.max_limit;
-      const updatedCycle = reachedLimit
-        ? await tx.registrationCycle.update({
-            where: { id: snapshot.cycle.id },
-            data: {
-              is_open: false,
-              closed_at: snapshot.cycle.closed_at ?? now,
-            },
-          })
-        : snapshot.cycle;
+      // Cashfree flow: create/update temporary PendingRegistrationCheckout ONLY (zero permanent Student row yet)
+      const excludeDraftId = existingDraft?.id;
 
-      const updatedStatus = buildPublicRegistrationStatus({
-        cycle: updatedCycle,
-        confirmedCount: otherOccupied.confirmedCount,
-        reservedCount: otherOccupied.reservedCount + 1,
-        occupiedCount: afterOccupiedCount,
-        availableSeats: Math.max(0, updatedCycle.max_limit - afterOccupiedCount),
+      // Ensure a repeat registration by the same contact cannot hold multiple temporary seats
+      await tx.pendingRegistrationCheckout.updateMany({
+        where: {
+          ...(excludeDraftId ? { id: { not: excludeDraftId } } : {}),
+          materialized_student_id: null,
+          OR: [
+            { email: commonProfileData.email },
+            { mobile: commonProfileData.mobile },
+          ],
+          seat_reserved_until: { not: null },
+        },
+        data: {
+          seat_reserved_until: null,
+        },
       });
 
-      return { student, paymentId, previousResumeUrl, updatedStatus };
+      const otherOccupied = await countOccupiedSeatsInCycle(
+        tx,
+        snapshot.cycle.id,
+        now,
+        undefined,
+        excludeDraftId
+      );
+
+      if (otherOccupied.confirmedCount >= snapshot.cycle.max_limit) {
+        throw new RegistrationClosedError(
+          `Registration is closed. All ${snapshot.cycle.max_limit} seats for the current training batch have been filled.`
+        );
+      }
+
+      if (
+        !effectiveCheckout.isTestPayment &&
+        otherOccupied.confirmedCount + otherOccupied.activeHoldCount >=
+          snapshot.cycle.max_limit
+      ) {
+        throw new RegistrationClosedError(
+          "The last available seat is currently reserved by another applicant completing checkout. Please try again in a few minutes if it is not completed."
+        );
+      }
+
+      const seatHold = effectiveCheckout.isTestPayment
+        ? null
+        : getReservationExpiryDate(now);
+      const draftExpiresAt = new Date(now.getTime() + 24 * 60 * 60 * 1000);
+
+      let checkoutDraft;
+      let previousResumeUrl: string | null = null;
+
+      if (existingDraft) {
+        previousResumeUrl = existingDraft.resume_url;
+        checkoutDraft = await tx.pendingRegistrationCheckout.update({
+          where: { id: existingDraft.id },
+          data: {
+            ...commonProfileData,
+            cycle_id: snapshot.cycle.id,
+            status: "INITIATED",
+            seat_reserved_until: seatHold,
+            expires_at: draftExpiresAt,
+          },
+        });
+      } else {
+        checkoutDraft = await tx.pendingRegistrationCheckout.create({
+          data: {
+            ...commonProfileData,
+            cycle_id: snapshot.cycle.id,
+            status: "INITIATED",
+            seat_reserved_until: seatHold,
+            expires_at: draftExpiresAt,
+          },
+        });
+      }
+
+      const afterOccupiedCount = otherOccupied.confirmedCount;
+      const updatedStatus = buildPublicRegistrationStatus({
+        cycle: snapshot.cycle,
+        confirmedCount: otherOccupied.confirmedCount,
+        reservedCount: otherOccupied.reservedCount + (seatHold ? 1 : 0),
+        occupiedCount: afterOccupiedCount,
+        availableSeats: Math.max(
+          0,
+          snapshot.cycle.max_limit - afterOccupiedCount
+        ),
+      });
+
+      return {
+        mode: "CASHFREE" as const,
+        checkoutDraft,
+        previousResumeUrl,
+        updatedStatus,
+      };
     });
 
     if (
@@ -479,7 +592,7 @@ export async function POST(request: NextRequest) {
       await deleteResume(result.previousResumeUrl);
     }
 
-    if (paymentChannel === "MANUAL_QR") {
+    if (result.mode === "MANUAL_QR") {
       return NextResponse.json(
         {
           id: result.student.id,
@@ -497,20 +610,19 @@ export async function POST(request: NextRequest) {
 
     const response = NextResponse.json(
       {
-        id: result.student.id,
-        studentId: result.student.id,
+        id: result.checkoutDraft.id,
+        checkoutId: result.checkoutDraft.id,
         paymentChannel: "CASHFREE",
-        resumed: canResumeExisting,
-        registrationStatus: result.student.registration_status,
         feeInr: effectiveCheckout.amount,
         registrationStatusData: result.updatedStatus,
-        message: canResumeExisting
-          ? "Registration details saved. Proceed to payment to complete your enrollment."
-          : "Registration saved with pending payment status. Proceed to payment to confirm.",
+        message:
+          "Details validated. Complete payment in Cashfree Checkout to submit your registration.",
       },
-      { status: canResumeExisting ? 200 : 201 }
+      { status: 201 }
     );
-    await attachCheckoutSessionCookie(response, request, result.student.id);
+    await attachCheckoutSessionCookie(response, request, {
+      checkoutId: result.checkoutDraft.id,
+    });
     return response;
   } catch (error) {
     await Promise.all([

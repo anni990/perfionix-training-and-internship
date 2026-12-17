@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { ArrowRight, Clock } from "lucide-react";
+import { getPaymentGatewaySettings } from "@/lib/payment-gateway";
 import {
   ALL_FAILED_OR_REJECTED_STATUSES,
   ALL_PENDING_STATUSES,
@@ -8,6 +9,7 @@ import {
 import { prisma } from "@/lib/prisma";
 import { AdminAutoRefresh } from "@/components/admin/AdminAutoRefresh";
 import { KpiCards } from "@/components/admin/KpiCards";
+import { PaymentGatewayManagementCard } from "@/components/admin/PaymentGatewayManagementCard";
 import { RegistrationsChart } from "@/components/admin/RegistrationsChart";
 
 export const dynamic = "force-dynamic";
@@ -26,6 +28,7 @@ export default async function AdminDashboardPage() {
     todaysRegistrations,
     recentRows,
     recentPending,
+    gatewayConfig,
   ] = await Promise.all([
     prisma.student.count(),
     prisma.payment.aggregate({
@@ -53,6 +56,7 @@ export default async function AdminDashboardPage() {
         },
       },
     }),
+    getPaymentGatewaySettings(),
   ]);
 
   const dailyMap = new Map<string, number>();
@@ -107,6 +111,8 @@ export default async function AdminDashboardPage() {
         failedPaymentsCount={failedPaymentsCount}
         todaysRegistrations={todaysRegistrations}
       />
+
+      <PaymentGatewayManagementCard initialConfig={gatewayConfig} />
 
       <div className="grid gap-6 lg:grid-cols-12">
         <div className="lg:col-span-7">
