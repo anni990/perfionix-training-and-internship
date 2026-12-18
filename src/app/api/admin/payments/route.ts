@@ -77,6 +77,7 @@ export async function GET(request: NextRequest) {
               student: {
                 OR: [
                   { id: { contains: search, mode: "insensitive" } },
+                  { registration_id: { contains: search, mode: "insensitive" } },
                   { student_name: { contains: search, mode: "insensitive" } },
                   { email: { contains: search, mode: "insensitive" } },
                   { mobile: { contains: search } },
@@ -111,6 +112,7 @@ export async function GET(request: NextRequest) {
           student: {
             select: {
               id: true,
+              registration_id: true,
               student_name: true,
               email: true,
               mobile: true,

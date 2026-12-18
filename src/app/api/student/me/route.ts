@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { NO_STORE_CACHE_HEADERS } from "@/lib/app-version";
 import { prisma } from "@/lib/prisma";
 import {
   getStudentAuthContext,
@@ -8,6 +9,7 @@ import {
 } from "@/lib/student-auth";
 
 export const dynamic = "force-dynamic";
+export const revalidate = 0;
 
 export async function GET() {
   const ctx = await getStudentAuthContext();
@@ -23,11 +25,14 @@ export async function GET() {
     })
     .catch(() => {});
 
-  return NextResponse.json({
-    portalStatus: ctx.portalStatus,
-    student: sanitizeStudentRecord(ctx.student),
-    latestPayment: ctx.latestPayment
-      ? serializePaymentForPortal(ctx.latestPayment)
-      : null,
-  });
+  return NextResponse.json(
+    {
+      portalStatus: ctx.portalStatus,
+      student: sanitizeStudentRecord(ctx.student),
+      latestPayment: ctx.latestPayment
+        ? serializePaymentForPortal(ctx.latestPayment)
+        : null,
+    },
+    { headers: NO_STORE_CACHE_HEADERS }
+  );
 }

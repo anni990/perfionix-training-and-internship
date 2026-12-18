@@ -118,6 +118,7 @@ export async function PATCH(
           where: { id: existing.student_id },
           select: {
             id: true,
+            registration_id: true,
             student_name: true,
             email: true,
             mobile: true,
@@ -176,6 +177,7 @@ export async function PATCH(
           student: {
             select: {
               id: true,
+              registration_id: true,
               student_name: true,
               email: true,
               mobile: true,

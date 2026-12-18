@@ -16,6 +16,7 @@ import {
   Mail,
 } from "lucide-react";
 import { PROGRAM_CONFIG } from "@/config/program";
+import { AuthLoadingOverlay } from "@/components/auth/AuthLoadingOverlay";
 
 export function StudentLoginForm() {
   const router = useRouter();
@@ -154,21 +155,20 @@ export function StudentLoginForm() {
                 htmlFor="studentEmail"
                 className="block text-xs font-semibold uppercase tracking-wider text-slate-300"
               >
-                Registered Email Address *
+                Registered Email or Registration ID *
               </label>
               <div className="relative mt-1.5 flex items-center">
-                <Mail className="pointer-events-none absolute left-3.5 h-4 w-4 text-slate-400" />
+                <Mail className="pointer-events-none absolute left-3.5 z-10 h-4 w-4 text-slate-400" />
                 <input
                   id="studentEmail"
                   name="email"
-                  type="email"
-                  inputMode="email"
-                  autoComplete="email"
+                  type="text"
+                  autoComplete="username"
                   required
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
-                  placeholder="you@college.edu"
-                  className="w-full rounded-xl border border-white/10 bg-[#090a0f]/85 py-2.5 pl-10 pr-4 text-sm text-white placeholder-slate-500 transition focus:border-amber-300 focus:outline-none"
+                  placeholder="you@college.edu or PERFIONIX001"
+                  className="auth-dark-input w-full rounded-xl border border-white/10 bg-[#090a0f]/85 py-2.5 pl-10 pr-4 text-sm text-white placeholder-slate-500 transition focus:border-amber-300 focus:outline-none"
                 />
               </div>
             </div>
@@ -190,7 +190,7 @@ export function StudentLoginForm() {
                 </button>
               </div>
               <div className="relative mt-1.5 flex items-center">
-                <Lock className="pointer-events-none absolute left-3.5 h-4 w-4 text-slate-400" />
+                <Lock className="pointer-events-none absolute left-3.5 z-10 h-4 w-4 text-slate-400" />
                 <input
                   id="studentPassword"
                   name="password"
@@ -200,13 +200,13 @@ export function StudentLoginForm() {
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="Enter your password"
-                  className="w-full rounded-xl border border-white/10 bg-[#090a0f]/85 py-2.5 pl-10 pr-11 text-sm text-white placeholder-slate-500 transition focus:border-amber-300 focus:outline-none"
+                  className="auth-dark-input w-full rounded-xl border border-white/10 bg-[#090a0f]/85 py-2.5 pl-10 pr-11 text-sm text-white placeholder-slate-500 transition focus:border-amber-300 focus:outline-none"
                 />
                 <button
                   type="button"
                   onClick={() => setShowPassword((prev) => !prev)}
                   aria-label={showPassword ? "Hide password" : "Show password"}
-                  className="absolute right-2.5 rounded-lg p-1.5 text-slate-400 transition hover:bg-white/10 hover:text-white"
+                  className="absolute right-2.5 z-10 rounded-lg p-1.5 text-slate-400 transition hover:bg-white/10 hover:text-white"
                 >
                   {showPassword ? (
                     <EyeOff className="h-4 w-4" />
@@ -309,6 +309,7 @@ export function StudentLoginForm() {
           Need help? Contact Support
         </Link>
       </footer>
+      <AuthLoadingOverlay visible={submitting} label="Signing in..." />
     </div>
   );
 }

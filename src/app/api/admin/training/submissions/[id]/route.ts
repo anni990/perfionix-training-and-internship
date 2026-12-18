@@ -1,6 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
+import { NO_STORE_CACHE_HEADERS } from "@/lib/app-version";
 import { getAdminSession } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
+import { notifyStudentAssignmentEvaluated } from "@/lib/student-notifications";
+import { revalidateTrainingPaths } from "@/lib/training-modules";
+
+export const dynamic = "force-dynamic";
+export const revalidate = 0;
 
 export async function PATCH(
   request: NextRequest,
@@ -20,7 +26,9 @@ export async function PATCH(
     const body = await request.json().catch(() => ({}));
     const existing = await prisma.assignmentSubmission.findUnique({
       where: { id },
-      include: { assignment: { select: { max_marks: true } } },
+      include: {
+        assignment: { select: { id: true, title: true, max_marks: true } },
+      },
     });
 
     if (!existing) {
@@ -83,7 +91,33 @@ export async function PATCH(
       },
     });
 
-    return NextResponse.json({ submission: updated });
+    const evaluationChanged =
+      status === "GRADED" ||
+      status === "NEEDS_REVISION" ||
+      existing.feedback !== feedback ||
+      existing.marks !== marks;
+
+    if (evaluationChanged) {
+      await notifyStudentAssignmentEvaluated({
+        studentId: existing.student_id,
+        assignmentId: existing.assignment.id,
+        assignmentTitle: existing.assignment.title,
+        maxMarks: existing.assignment.max_marks,
+        status,
+        marks,
+        feedback,
+        evaluationKey: `${status}:${marks ?? "none"}:${updated.updated_at.getTime()}`,
+      }).catch((err) => {
+        console.warn("Student evaluation notification error:", err);
+      });
+    }
+
+    revalidateTrainingPaths();
+
+    return NextResponse.json(
+      { submission: updated },
+      { headers: NO_STORE_CACHE_HEADERS }
+    );
   } catch (error) {
     console.error("Admin grade submission error:", error);
     return NextResponse.json(

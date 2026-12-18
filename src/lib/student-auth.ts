@@ -128,11 +128,20 @@ export function computeStudentPortalState(
 export function sanitizeStudentRecord(
   student: Student & { cycle: RegistrationCycle | null }
 ) {
+  const versionTs = student.profile_image_updated_at?.getTime();
+  let versionedImageUrl: string | null = student.profile_image_url ?? null;
+  if (versionedImageUrl && versionTs) {
+    const separator = versionedImageUrl.includes("?") ? "&" : "?";
+    versionedImageUrl = `${versionedImageUrl}${separator}v=${versionTs}`;
+  }
+
   return {
     id: student.id,
+    registration_id: student.registration_id ?? null,
     student_name: student.student_name,
     college_name: student.college_name,
     branch: student.branch,
+    academic_year: student.academic_year ?? null,
     internship_course: student.internship_course || "AI/ML",
     mobile: student.mobile,
     email: student.email,
@@ -140,6 +149,8 @@ export function sanitizeStudentRecord(
     github_url: student.github_url,
     technical_skills: student.technical_skills,
     resume_filename: student.resume_filename,
+    profile_image_url: versionedImageUrl,
+    profile_image_updated_at: student.profile_image_updated_at?.toISOString() ?? null,
     registration_status: student.registration_status,
     cycle_id: student.cycle_id,
     cycle: student.cycle

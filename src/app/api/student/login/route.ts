@@ -16,19 +16,19 @@ export async function POST(request: NextRequest) {
   try {
     const ip = extractClientIp(request.headers);
     const body = await request.json().catch(() => ({}));
-    const rawEmail = String(body?.email ?? "");
+    const rawIdentifier = String(body?.email ?? "").trim();
     const password = String(body?.password ?? "");
     const rememberMe = Boolean(body?.rememberMe);
 
-    const email = normalizeEmail(rawEmail);
-    if (!email || !password) {
+    const identifierLower = normalizeEmail(rawIdentifier);
+    if (!identifierLower || !password) {
       return NextResponse.json(
-        { error: "Email address and password are required." },
+        { error: "Email address (or Registration ID) and password are required." },
         { status: 400 }
       );
     }
 
-    const rateKey = `student-login:${ip}:${email}`;
+    const rateKey = `student-login:${ip}:${identifierLower}`;
     const limitResult = checkRateLimit(rateKey, 10, 15 * 60 * 1000);
     if (!limitResult.allowed) {
       return NextResponse.json(
@@ -39,8 +39,19 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const student = await prisma.student.findUnique({
-      where: { email },
+    const student = await prisma.student.findFirst({
+      where: {
+        OR: [
+          { email: identifierLower },
+          { registration_id: { equals: rawIdentifier, mode: "insensitive" } },
+          { id: rawIdentifier },
+          {
+            registration_id_mapping: {
+              old_registration_id: rawIdentifier,
+            },
+          },
+        ],
+      },
       include: {
         cycle: true,
         payments: {

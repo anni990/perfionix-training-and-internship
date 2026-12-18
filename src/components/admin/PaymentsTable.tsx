@@ -22,6 +22,7 @@ import {
   ScreenshotModal,
   type PaymentRecordForModal,
 } from "@/components/admin/ScreenshotModal";
+import { AnimatedRevenueCounter } from "@/components/admin/AnimatedRevenueCounter";
 import { useAutoRefresh } from "@/hooks/useAutoRefresh";
 import {
   formatPaymentChannelLabel,
@@ -234,7 +235,10 @@ export function PaymentsTable() {
             <IndianRupee className="h-4 w-4 text-emerald-400" />
           </div>
           <p className="mt-2 text-2xl font-bold text-white">
-            ₹{summary.totalCollectedRevenue.toLocaleString("en-IN")}
+            <AnimatedRevenueCounter
+              value={summary.totalCollectedRevenue}
+              ready={!loading}
+            />
           </p>
         </div>
 
@@ -389,8 +393,8 @@ export function PaymentsTable() {
                         <p className="text-[11px] text-slate-500">
                           {p.student.mobile} · {p.student.internship_course || "AI/ML"} ({p.student.branch})
                         </p>
-                        <p className="mt-0.5 font-mono text-[10px] text-slate-500">
-                          Reg ID: {p.student.id}
+                        <p className="mt-0.5 font-mono text-[10px] text-cyan-300">
+                          Reg ID: {p.student.registration_id || "Pending Approval"}
                         </p>
                       </td>
                       <td className="px-4 py-3.5">
@@ -629,7 +633,7 @@ export function PaymentsTable() {
               This unlocks their Student Training Dashboard immediately.
             </p>
             <div className="mt-4 space-y-1.5 rounded-xl border border-white/10 bg-[#090a0f] p-3 text-xs text-slate-300">
-              <p>Registration ID: <span className="font-mono text-white">{approveTarget.student.id}</span></p>
+              <p>Registration ID: <span className="font-mono text-white">{approveTarget.student.registration_id || "Assigned on Approval"}</span></p>
               <p>Amount: <strong className="text-emerald-300">₹{Number(approveTarget.amount).toLocaleString("en-IN")}</strong></p>
               <p>Method: {formatPaymentChannelLabel(approveTarget.payment_channel)}</p>
             </div>

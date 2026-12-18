@@ -7,13 +7,14 @@ import {
   INTERNSHIP_COURSE_OPTIONS,
   TECHNICAL_SKILL_OPTIONS,
 } from "@/config/program";
-import type { ValidationErrors } from "@/lib/validation";
+import { ACADEMIC_YEAR_OPTIONS, type ValidationErrors } from "@/lib/validation";
 
 export interface EditableStudent {
   id: string;
   student_name: string;
   college_name: string;
   branch: string;
+  academic_year?: string | null;
   internship_course?: string | null;
   mobile: string;
   email: string;
@@ -34,6 +35,7 @@ export function EditStudentModal({
   const [studentName, setStudentName] = useState("");
   const [collegeName, setCollegeName] = useState("");
   const [branch, setBranch] = useState("");
+  const [academicYear, setAcademicYear] = useState("");
   const [internshipCourse, setInternshipCourse] = useState("");
   const [mobile, setMobile] = useState("");
   const [email, setEmail] = useState("");
@@ -49,6 +51,7 @@ export function EditStudentModal({
     setStudentName(student.student_name);
     setCollegeName(student.college_name);
     setBranch(student.branch);
+    setAcademicYear(student.academic_year ?? "");
     setInternshipCourse(student.internship_course ?? "");
     setMobile(student.mobile);
     setEmail(student.email);
@@ -90,6 +93,7 @@ export function EditStudentModal({
           student_name: studentName,
           college_name: collegeName,
           branch,
+          academic_year: academicYear,
           internship_course: internshipCourse,
           mobile,
           email,
@@ -244,19 +248,45 @@ export function EditStudentModal({
             </div>
           </div>
 
-          <div>
-            <label className="block text-xs font-medium text-slate-300">
-              Email Address
-            </label>
-            <input
-              type="email"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              className={inputClass(Boolean(fieldErrors.email))}
-            />
-            {fieldErrors.email ? (
-              <p className="mt-1 text-xs text-rose-400">{fieldErrors.email}</p>
-            ) : null}
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div>
+              <label className="block text-xs font-medium text-slate-300">
+                Email Address
+              </label>
+              <input
+                type="email"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                className={inputClass(Boolean(fieldErrors.email))}
+              />
+              {fieldErrors.email ? (
+                <p className="mt-1 text-xs text-rose-400">{fieldErrors.email}</p>
+              ) : null}
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-slate-300">
+                Academic Year
+              </label>
+              <input
+                type="text"
+                list="admin-academic-year-list"
+                value={academicYear}
+                onChange={(e) => setAcademicYear(e.target.value)}
+                placeholder="e.g. 3rd Year"
+                className={inputClass(Boolean(fieldErrors.academic_year))}
+              />
+              <datalist id="admin-academic-year-list">
+                {ACADEMIC_YEAR_OPTIONS.map((yr) => (
+                  <option key={yr} value={yr} />
+                ))}
+              </datalist>
+              {fieldErrors.academic_year ? (
+                <p className="mt-1 text-xs text-rose-400">
+                  {fieldErrors.academic_year}
+                </p>
+              ) : null}
+            </div>
           </div>
 
           <div className="grid gap-4 sm:grid-cols-2">

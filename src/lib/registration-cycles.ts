@@ -2,6 +2,7 @@ import type { Prisma, RegistrationCycle } from "@prisma/client";
 import { getConfiguredProgramFeeInr } from "@/lib/cashfree";
 import { formatDateToIstDisplay } from "@/lib/ist-time";
 import { prisma } from "@/lib/prisma";
+import { assignSequentialRegistrationIdTx } from "@/lib/registration-id";
 
 export const DEFAULT_MAX_REGISTRATION_LIMIT = 10;
 export const SEAT_RESERVATION_TTL_MINUTES = 10;
@@ -308,6 +309,7 @@ export async function syncPendingCashfreeApprovalsInCycleTx(
         seat_reserved_until: null,
       },
     });
+    await assignSequentialRegistrationIdTx(tx, p.student_id);
 
     await tx.payment.update({
       where: { id: p.id },

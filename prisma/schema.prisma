@@ -97,32 +97,40 @@ model RegistrationCycle {
 }
 
 model Student {
-  id                  String             @id @default(cuid())
-  student_name        String
-  college_name        String
-  branch              String
-  internship_course   String?
-  password_hash       String?
-  mobile              String             @unique
-  email               String             @unique
-  linkedin_url        String?            @unique
-  github_url          String?            @unique
-  technical_skills    String[]
-  resume_url          String?
-  resume_filename     String?
-  registration_status RegistrationStatus @default(Pending)
-  cycle_id            String?
-  seat_reserved_until DateTime?
-  created_at          DateTime           @default(now())
+  id                       String             @id @default(cuid())
+  registration_id          String?            @unique
+  student_name             String
+  college_name             String
+  branch                   String
+  academic_year            String?
+  internship_course        String?
+  password_hash            String?
+  mobile                   String             @unique
+  email                    String             @unique
+  linkedin_url             String?            @unique
+  github_url               String?            @unique
+  technical_skills         String[]
+  resume_url               String?
+  resume_filename          String?
+  profile_image_url        String?
+  profile_image_public_id  String?
+  profile_image_updated_at DateTime?
+  registration_status      RegistrationStatus @default(Pending)
+  cycle_id                 String?
+  seat_reserved_until      DateTime?
+  created_at               DateTime           @default(now())
 
-  cycle               RegistrationCycle? @relation(fields: [cycle_id], references: [id], onDelete: SetNull)
-  payments            Payment[]
-  sessions            StudentSession[]
-  verification_logs   PaymentVerificationLog[]
-  submissions         AssignmentSubmission[]
-  doubts              MentorDoubt[]
-  notifications       NotificationEvent[]
-  checkout_draft      PendingRegistrationCheckout?
+  cycle                    RegistrationCycle?            @relation(fields: [cycle_id], references: [id], onDelete: SetNull)
+  payments                 Payment[]
+  sessions                 StudentSession[]
+  verification_logs        PaymentVerificationLog[]
+  submissions              AssignmentSubmission[]
+  doubts                   MentorDoubt[]
+  notifications            NotificationEvent[]
+  in_app_notifications     StudentNotification[]
+  checkout_draft           PendingRegistrationCheckout?
+  registration_id_mapping  StudentRegistrationIdMapping?
+  contact_verifications    StudentContactVerification[]
 
   @@index([cycle_id])
   @@index([cycle_id, registration_status, seat_reserved_until])
@@ -256,26 +264,72 @@ model PaymentVerificationLog {
   @@index([student_id, created_at])
 }
 
-model Assignment {
-  id           String                 @id @default(cuid())
-  cycle_id     String?
-  title        String
-  description  String
-  module_name  String
-  published_at DateTime               @default(now())
-  deadline     DateTime?
-  max_marks    Int                    @default(100)
-  is_published Boolean                @default(true)
-  created_by   String
-  created_at   DateTime               @default(now())
-  updated_at   DateTime               @updatedAt
+model TrainingModule {
+  id          String       @id @default(cuid())
+  name        String       @unique
+  description String       @default("")
+  details     String       @default("")
+  sort_order  Int          @default(0)
+  created_at  DateTime     @default(now())
+  updated_at  DateTime     @updatedAt
 
-  cycle        RegistrationCycle?     @relation(fields: [cycle_id], references: [id], onDelete: SetNull)
-  submissions  AssignmentSubmission[]
-  doubts       MentorDoubt[]
+  assignments Assignment[]
+  meetings    TrainingMeeting[]
+
+  @@index([sort_order])
+}
+
+model Assignment {
+  id                String                 @id @default(cuid())
+  cycle_id          String?
+  module_id         String?
+  client_request_id String?                @unique
+  title             String
+  description       String
+  module_name       String
+  published_at      DateTime               @default(now())
+  deadline          DateTime?
+  max_marks         Int                    @default(100)
+  is_published      Boolean                @default(true)
+  is_archived       Boolean                @default(false)
+  archived_at       DateTime?
+  created_by        String
+  created_at        DateTime               @default(now())
+  updated_at        DateTime               @updatedAt
+
+  cycle             RegistrationCycle?     @relation(fields: [cycle_id], references: [id], onDelete: SetNull)
+  module            TrainingModule?        @relation(fields: [module_id], references: [id], onDelete: Restrict)
+  submissions       AssignmentSubmission[]
+  doubts            MentorDoubt[]
+  attachments       AssignmentAttachment[]
+  notifications     StudentNotification[]
 
   @@index([cycle_id, is_published])
+  @@index([is_archived, is_published, published_at])
+  @@index([module_id])
   @@index([deadline])
+}
+
+model AssignmentAttachment {
+  id                   String      @id @default(cuid())
+  assignment_id        String?
+  display_name         String
+  description          String      @default("")
+  original_filename    String
+  file_extension       String
+  mime_type            String
+  file_size_bytes      Int
+  storage_url          String
+  cloudinary_public_id String?
+  uploaded_by          String
+  sort_order           Int         @default(0)
+  created_at           DateTime    @default(now())
+  updated_at           DateTime    @updatedAt
+
+  assignment           Assignment? @relation(fields: [assignment_id], references: [id], onDelete: Cascade)
+
+  @@index([assignment_id, sort_order])
+  @@index([assignment_id, created_at])
 }
 
 model AssignmentSubmission {
@@ -299,10 +353,11 @@ model AssignmentSubmission {
   @@unique([assignment_id, student_id])
   @@index([student_id])
   @@index([status])
+  @@index([submitted_at])
 }
 
 model MentorDoubt {
-  id             String             @id @default(cuid())
+  id             String                @id @default(cuid())
   student_id     String
   cycle_id       String?
   assignment_id  String?
@@ -310,15 +365,17 @@ model MentorDoubt {
   title          String
   description    String
   screenshot_url String?
-  status         DoubtStatus        @default(PENDING)
+  status         DoubtStatus           @default(PENDING)
   resolved_at    DateTime?
-  created_at     DateTime           @default(now())
-  updated_at     DateTime           @updatedAt
+  resolved_by    String?
+  created_at     DateTime              @default(now())
+  updated_at     DateTime              @updatedAt
 
-  student        Student            @relation(fields: [student_id], references: [id], onDelete: Cascade)
-  cycle          RegistrationCycle? @relation(fields: [cycle_id], references: [id], onDelete: SetNull)
-  assignment     Assignment?        @relation(fields: [assignment_id], references: [id], onDelete: SetNull)
+  student        Student               @relation(fields: [student_id], references: [id], onDelete: Cascade)
+  cycle          RegistrationCycle?    @relation(fields: [cycle_id], references: [id], onDelete: SetNull)
+  assignment     Assignment?           @relation(fields: [assignment_id], references: [id], onDelete: SetNull)
   replies        DoubtReply[]
+  notifications  StudentNotification[]
 
   @@index([student_id, status])
   @@index([cycle_id, status])
@@ -339,25 +396,35 @@ model DoubtReply {
 }
 
 model TrainingMeeting {
-  id               String             @id @default(cuid())
-  cycle_id         String?
-  title            String
-  topic            String
-  meeting_date_ist String
-  start_time_ist   String
-  end_time_ist     String
-  starts_at        DateTime
-  ends_at          DateTime
-  meeting_link     String
-  instructor_name  String             @default("Perfionix AI Mentor")
-  is_active        Boolean            @default(true)
-  created_by       String
-  created_at       DateTime           @default(now())
-  updated_at       DateTime           @updatedAt
+  id                String                @id @default(cuid())
+  cycle_id          String?
+  module_id         String?
+  module_name       String                @default("")
+  title             String
+  topic             String
+  meeting_date_ist  String
+  start_time_ist    String
+  end_time_ist      String
+  starts_at         DateTime
+  ends_at           DateTime
+  meeting_link      String
+  instructor_name   String                @default("Perfionix AI Mentor")
+  is_active         Boolean               @default(true)
+  is_completed      Boolean               @default(false)
+  completed_at      DateTime?
+  is_cancelled      Boolean               @default(false)
+  cancelled_at      DateTime?
+  client_request_id String?               @unique
+  created_by        String
+  created_at        DateTime              @default(now())
+  updated_at        DateTime              @updatedAt
 
-  cycle            RegistrationCycle? @relation(fields: [cycle_id], references: [id], onDelete: SetNull)
+  cycle         RegistrationCycle?    @relation(fields: [cycle_id], references: [id], onDelete: SetNull)
+  module        TrainingModule?       @relation(fields: [module_id], references: [id], onDelete: SetNull)
+  notifications StudentNotification[]
 
   @@index([cycle_id, starts_at])
+  @@index([module_id])
   @@index([is_active, starts_at])
 }
 
@@ -390,8 +457,102 @@ model Admin {
 model PaymentGatewaySettings {
   id                   String               @id @default("default")
   activePaymentGateway ActivePaymentGateway @default(CASHFREE) @map("active_payment_gateway")
+  tasksComingSoonMode  Boolean              @default(false) @map("tasks_coming_soon_mode")
   configVersion        Int                  @default(1) @map("config_version")
   updatedBy            String?              @map("updated_by")
   createdAt            DateTime             @default(now()) @map("created_at")
   updatedAt            DateTime             @updatedAt @map("updated_at")
+}
+
+enum StudentNotificationType {
+  ASSIGNMENT_PUBLISHED
+  ASSIGNMENT_UPDATED
+  ASSIGNMENT_DEADLINE_UPDATED
+  ASSIGNMENT_ATTACHMENT_UPDATED
+  ASSIGNMENT_SUBMISSION_SUCCESS
+  ASSIGNMENT_EVALUATED
+  MEETING_SCHEDULED
+  MEETING_UPDATED
+  MEETING_RESCHEDULED
+  MEETING_CANCELLED
+  DOUBT_REPLIED
+  DOUBT_RESOLVED
+}
+
+model StudentNotification {
+  id              String                  @id @default(cuid())
+  student_id      String
+  assignment_id   String?
+  meeting_id      String?
+  doubt_id        String?
+  type            StudentNotificationType
+  title           String
+  message         String
+  idempotency_key String                  @unique
+  is_read         Boolean                 @default(false)
+  read_at         DateTime?
+  created_at      DateTime                @default(now())
+
+  student         Student                 @relation(fields: [student_id], references: [id], onDelete: Cascade)
+  assignment      Assignment?             @relation(fields: [assignment_id], references: [id], onDelete: SetNull)
+  meeting         TrainingMeeting?        @relation(fields: [meeting_id], references: [id], onDelete: SetNull)
+  doubt           MentorDoubt?            @relation(fields: [doubt_id], references: [id], onDelete: SetNull)
+
+  @@index([student_id, is_read, created_at])
+  @@index([student_id, created_at])
+  @@index([assignment_id])
+  @@index([meeting_id])
+  @@index([doubt_id])
+}
+
+model RegistrationIdSequence {
+  id          String   @id @default("default")
+  next_number Int      @default(1)
+  updated_at  DateTime @updatedAt
+}
+
+model StudentRegistrationIdMapping {
+  id                  String   @id @default(cuid())
+  student_id          String   @unique
+  old_registration_id String
+  new_registration_id String   @unique
+  migrated_at         DateTime @default(now())
+
+  student Student @relation(fields: [student_id], references: [id], onDelete: Cascade)
+
+  @@index([old_registration_id])
+}
+
+model StudentContactVerification {
+  id           String    @id @default(cuid())
+  student_id   String
+  target_type  String
+  target_value String
+  code_hash    String
+  attempts     Int       @default(0)
+  expires_at   DateTime
+  verified_at  DateTime?
+  created_at   DateTime  @default(now())
+
+  student Student @relation(fields: [student_id], references: [id], onDelete: Cascade)
+
+  @@index([student_id, target_type, created_at])
+}
+
+model AdminNotification {
+  id              String    @id @default(cuid())
+  type            String    @default("SUBMISSION_RECEIVED")
+  title           String
+  message         String
+  student_id      String?
+  assignment_id   String?
+  submission_id   String?
+  idempotency_key String    @unique
+  is_read         Boolean   @default(false)
+  read_at         DateTime?
+  created_at      DateTime  @default(now())
+
+  @@index([is_read, created_at])
+  @@index([created_at])
+  @@index([submission_id])
 }

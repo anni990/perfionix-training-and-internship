@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
+import { NO_STORE_CACHE_HEADERS } from "@/lib/app-version";
 import { deletePaymentScreenshot, storeDoubtScreenshot } from "@/lib/cloudinary";
+import { isTasksComingSoonMode } from "@/lib/payment-gateway";
 import { prisma } from "@/lib/prisma";
 import {
   getStudentAuthContext,
@@ -26,6 +28,17 @@ export async function GET() {
     );
   }
 
+  if (await isTasksComingSoonMode()) {
+    return NextResponse.json(
+      {
+        error:
+          "Tasks Coming Soon Mode is enabled. Doubt Desk is temporarily unavailable.",
+        tasksComingSoonMode: true,
+      },
+      { status: 403, headers: NO_STORE_CACHE_HEADERS }
+    );
+  }
+
   const doubts = await prisma.mentorDoubt.findMany({
     where: { student_id: ctx.student.id },
     include: {
@@ -49,6 +62,7 @@ export async function GET() {
         : null,
       status: d.status,
       resolved_at: d.resolved_at?.toISOString() ?? null,
+      resolved_by: d.resolved_by ?? null,
       created_at: d.created_at.toISOString(),
       updated_at: d.updated_at.toISOString(),
       replies: d.replies.map((r) => ({
@@ -71,6 +85,17 @@ export async function POST(request: NextRequest) {
     return NextResponse.json(
       { error: "Doubt desk access is locked until payment verification is approved." },
       { status: 403 }
+    );
+  }
+
+  if (await isTasksComingSoonMode()) {
+    return NextResponse.json(
+      {
+        error:
+          "Tasks Coming Soon Mode is enabled. Doubt Desk is temporarily unavailable.",
+        tasksComingSoonMode: true,
+      },
+      { status: 403, headers: NO_STORE_CACHE_HEADERS }
     );
   }
 

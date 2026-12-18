@@ -28,11 +28,66 @@ export const ALLOWED_RESUME_MIME_TYPES = [
 ] as const;
 export type ResumeMimeType = (typeof ALLOWED_RESUME_MIME_TYPES)[number];
 
+export const DEFAULT_MAX_ASSIGNMENT_DOC_MB = 10;
+export const DEFAULT_MAX_PROFILE_IMAGE_MB = 5;
+
+export function getMaxProfileImageMb(): number {
+  const raw =
+    typeof process !== "undefined"
+      ? Number(process.env?.MAX_PROFILE_IMAGE_MB)
+      : NaN;
+  if (Number.isFinite(raw) && raw >= 1 && raw <= 20) {
+    return Math.floor(raw);
+  }
+  return DEFAULT_MAX_PROFILE_IMAGE_MB;
+}
+
+export function getMaxProfileImageBytes(): number {
+  return getMaxProfileImageMb() * 1024 * 1024;
+}
+
+export const MISSING_PROFILE_IMAGE_ERROR = "Please select a profile photo to upload.";
+export const INVALID_PROFILE_IMAGE_FORMAT_ERROR =
+  "Invalid image format. Please upload a JPG, JPEG, PNG, or WEBP file.";
+
+export const ACADEMIC_YEAR_OPTIONS = [
+  "1st Year",
+  "2nd Year",
+  "3rd Year",
+  "4th Year / Final Year",
+  "Graduate / Alumni",
+  "Other",
+] as const;
+
+export function isValidAcademicYear(value: string): boolean {
+  const trimmed = value.trim();
+  if (!trimmed) return true;
+  return trimmed.length >= 2 && trimmed.length <= 40;
+}
+
+export function getMaxAssignmentDocMb(): number {
+  const raw =
+    typeof process !== "undefined"
+      ? Number(process.env?.MAX_ASSIGNMENT_DOC_MB)
+      : NaN;
+  if (Number.isFinite(raw) && raw >= 1 && raw <= 50) {
+    return Math.floor(raw);
+  }
+  return DEFAULT_MAX_ASSIGNMENT_DOC_MB;
+}
+
+export function getMaxAssignmentDocBytes(): number {
+  return getMaxAssignmentDocMb() * 1024 * 1024;
+}
+
 export const MISSING_RESUME_ERROR = "Resume upload is required.";
 export const INVALID_RESUME_FORMAT_ERROR =
   "Invalid file format. Please upload a PDF, DOC, or DOCX file.";
 export const OVERSIZED_RESUME_ERROR =
   "Resume file size must not exceed 5 MB.";
+export const MISSING_ASSIGNMENT_DOC_ERROR = "Please select a document file to upload.";
+export const INVALID_ASSIGNMENT_DOC_FORMAT_ERROR =
+  "Invalid document format. Please upload a PDF, DOC, or DOCX file.";
 
 export const DUPLICATE_FIELD_ERRORS = {
   mobile: "This mobile number is already registered.",
@@ -56,6 +111,7 @@ export interface RegistrationPayload {
 export type ValidationErrors = Partial<
   Record<
     | keyof RegistrationPayload
+    | "academic_year"
     | "screenshot"
     | "resume"
     | "upi_utr"
@@ -368,11 +424,45 @@ export function validateScreenshotMeta(
   return null;
 }
 
-export function validateResumeMeta(
-  file: { size: number; type: string; name: string } | null
+export function validateProfileImageMeta(
+  file: { size: number; type: string; name: string } | null,
+  maxBytes: number = getMaxProfileImageBytes()
 ): string | null {
   if (!file || file.size === 0) {
-    return MISSING_RESUME_ERROR;
+    return MISSING_PROFILE_IMAGE_ERROR;
+  }
+  const lowerName = file.name.toLowerCase();
+  const hasValidExt =
+    lowerName.endsWith(".jpg") ||
+    lowerName.endsWith(".jpeg") ||
+    lowerName.endsWith(".png") ||
+    lowerName.endsWith(".webp");
+  const mime = file.type.toLowerCase().trim();
+  const hasValidMime =
+    mime === "image/jpeg" ||
+    mime === "image/jpg" ||
+    mime === "image/png" ||
+    mime === "image/webp";
+
+  if (!hasValidExt || !hasValidMime) {
+    return INVALID_PROFILE_IMAGE_FORMAT_ERROR;
+  }
+
+  const maxMb = Math.max(1, Math.round(maxBytes / (1024 * 1024)));
+  if (file.size > maxBytes) {
+    return `Profile photo size must not exceed ${maxMb} MB.`;
+  }
+
+  return null;
+}
+
+function validateDocumentMeta(
+  file: { size: number; type: string; name: string } | null,
+  maxBytes: number,
+  errors: { missing: string; invalidFormat: string; oversized: string }
+): string | null {
+  if (!file || file.size === 0) {
+    return errors.missing;
   }
 
   const lowerName = file.name.toLowerCase();
@@ -387,17 +477,39 @@ export function validateResumeMeta(
     (ALLOWED_RESUME_MIME_TYPES as readonly string[]).includes(mime);
 
   if (!hasValidExt || !hasValidMime) {
-    return INVALID_RESUME_FORMAT_ERROR;
+    return errors.invalidFormat;
   }
 
-  if (file.size > MAX_RESUME_BYTES) {
-    return OVERSIZED_RESUME_ERROR;
+  if (file.size > maxBytes) {
+    return errors.oversized;
   }
 
   return null;
 }
 
-export function detectResumeSignature(
+export function validateResumeMeta(
+  file: { size: number; type: string; name: string } | null
+): string | null {
+  return validateDocumentMeta(file, MAX_RESUME_BYTES, {
+    missing: MISSING_RESUME_ERROR,
+    invalidFormat: INVALID_RESUME_FORMAT_ERROR,
+    oversized: OVERSIZED_RESUME_ERROR,
+  });
+}
+
+export function validateAssignmentDocumentMeta(
+  file: { size: number; type: string; name: string } | null,
+  maxBytes: number = getMaxAssignmentDocBytes()
+): string | null {
+  const maxMb = Math.max(1, Math.round(maxBytes / (1024 * 1024)));
+  return validateDocumentMeta(file, maxBytes, {
+    missing: MISSING_ASSIGNMENT_DOC_ERROR,
+    invalidFormat: INVALID_ASSIGNMENT_DOC_FORMAT_ERROR,
+    oversized: `Document file size must not exceed ${maxMb} MB.`,
+  });
+}
+
+export function detectDocumentSignature(
   buffer: Buffer,
   filename: string
 ): { mimeType: ResumeMimeType; ext: "pdf" | "doc" | "docx" } | null {
@@ -455,6 +567,20 @@ export function detectResumeSignature(
   }
 
   return null;
+}
+
+export function detectResumeSignature(
+  buffer: Buffer,
+  filename: string
+): { mimeType: ResumeMimeType; ext: "pdf" | "doc" | "docx" } | null {
+  return detectDocumentSignature(buffer, filename);
+}
+
+export function detectAssignmentDocumentSignature(
+  buffer: Buffer,
+  filename: string
+): { mimeType: ResumeMimeType; ext: "pdf" | "doc" | "docx" } | null {
+  return detectDocumentSignature(buffer, filename);
 }
 
 export function detectImageSignature(

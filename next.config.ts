@@ -9,6 +9,10 @@ const BUILD_VERSION =
 
 const nextConfig: NextConfig = {
   generateBuildId: async () => BUILD_VERSION,
+  experimental: {
+    // Allow admin document uploads up to configurable 50 MB + multipart overhead through proxy
+    proxyClientMaxBodySize: "55mb",
+  },
   env: {
     NEXT_PUBLIC_APP_VERSION: BUILD_VERSION,
   },
@@ -36,6 +40,13 @@ const nextConfig: NextConfig = {
       { source: "/api/version", headers: noStoreHeaders },
       { source: "/api/registration-status", headers: noStoreHeaders },
       { source: "/register", headers: noStoreHeaders },
+      { source: "/api/admin/training/:path*", headers: noStoreHeaders },
+      { source: "/api/training/attachments/:path*", headers: noStoreHeaders },
+      { source: "/api/student/dashboard", headers: noStoreHeaders },
+      { source: "/api/student/me", headers: noStoreHeaders },
+      { source: "/api/student/notifications", headers: noStoreHeaders },
+      { source: "/admin/training", headers: noStoreHeaders },
+      { source: "/student/dashboard", headers: noStoreHeaders },
     ];
   },
 };

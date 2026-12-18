@@ -2070,8 +2070,8 @@ export function RegistrationForm({
 
               <div className="mt-6 space-y-3.5 rounded-2xl border border-white/10 bg-slate-950/75 p-4 text-sm">
                 <div className="flex items-start justify-between gap-4">
-                  <span className="text-slate-400">Program</span>
-                  <span className="text-right font-medium text-white">
+                  <span className="shrink-0 text-slate-400">Program</span>
+                  <span className="max-w-[68%] break-words text-right font-medium text-white">
                     {PROGRAM_CONFIG.title}
                   </span>
                 </div>

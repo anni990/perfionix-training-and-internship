@@ -5,6 +5,7 @@ import type {
   Prisma,
 } from "@prisma/client";
 import { buildPaymentVerificationNotificationEvent } from "@/lib/notification-templates";
+import { assignSequentialRegistrationIdTx } from "@/lib/registration-id";
 import {
   countOccupiedSeatsInCycle,
   reconcileCycleStateTx,
@@ -120,7 +121,7 @@ export async function approvePaymentAndAllocateSeatTx(
     }
   }
 
-  const student = await tx.student.update({
+  let student = await tx.student.update({
     where: { id: input.studentId },
     data: {
       registration_status: input.isTestPayment
@@ -129,6 +130,11 @@ export async function approvePaymentAndAllocateSeatTx(
       seat_reserved_until: null,
     },
   });
+
+  if (!input.isTestPayment && !student.registration_id) {
+    const assignedRegId = await assignSequentialRegistrationIdTx(tx, student.id);
+    student = { ...student, registration_id: assignedRegId };
+  }
 
   const payment = await tx.payment.update({
     where: { id: input.paymentId },
@@ -172,6 +178,7 @@ export async function approvePaymentAndAllocateSeatTx(
   if (input.loginUrl) {
     const notificationData = buildPaymentVerificationNotificationEvent({
       studentId: input.studentId,
+      registrationId: student.registration_id ?? input.studentId,
       paymentId: input.paymentId,
       studentName: input.studentName,
       studentEmail: input.studentEmail,

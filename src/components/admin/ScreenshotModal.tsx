@@ -40,6 +40,7 @@ export interface PaymentRecordForModal {
   }>;
   student: {
     id: string;
+    registration_id?: string | null;
     student_name: string;
     email: string;
     mobile: string;
@@ -171,7 +172,9 @@ export function ScreenshotModal({
                 </p>
                 <div className="flex justify-between gap-3 border-b border-white/10 pb-2">
                   <span className="text-slate-400">Registration ID</span>
-                  <span className="font-mono text-xs text-white">{payment.student.id}</span>
+                  <span className="font-mono text-xs text-white">
+                    {payment.student.registration_id || "Pending Approval"}
+                  </span>
                 </div>
                 <div className="flex justify-between gap-3 border-b border-white/10 pb-2">
                   <span className="text-slate-400">Cashfree Order ID</span>

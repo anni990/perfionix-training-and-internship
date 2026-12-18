@@ -4,6 +4,7 @@ import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { AlertCircle, Loader2, Lock } from "lucide-react";
+import { AuthLoadingOverlay } from "@/components/auth/AuthLoadingOverlay";
 
 export default function AdminLoginPage() {
   const router = useRouter();
@@ -57,7 +58,7 @@ export default function AdminLoginPage() {
           </div>
           <h1 className="text-2xl font-bold text-white">Admin Sign In</h1>
           <p className="mt-1 text-sm text-slate-400">
-            Perfionix AI Training Program Dashboard
+            Perfionix AI Internship and Mentorship Program Dashboard
           </p>
         </div>
 
@@ -73,7 +74,7 @@ export default function AdminLoginPage() {
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               placeholder="admin@perfionixai.com"
-              className="mt-1.5 w-full rounded-xl border border-white/10 bg-[#090a0f] px-4 py-2.5 text-sm text-white placeholder-slate-500 focus:border-amber-300 focus:outline-none"
+              className="auth-dark-input mt-1.5 w-full rounded-xl border border-white/10 bg-[#090a0f]/85 px-4 py-2.5 text-sm text-white placeholder-slate-500 transition focus:border-amber-300 focus:outline-none"
             />
           </div>
 
@@ -88,7 +89,7 @@ export default function AdminLoginPage() {
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               placeholder="••••••••••••"
-              className="mt-1.5 w-full rounded-xl border border-white/10 bg-[#090a0f] px-4 py-2.5 text-sm text-white placeholder-slate-500 focus:border-amber-300 focus:outline-none"
+              className="auth-dark-input mt-1.5 w-full rounded-xl border border-white/10 bg-[#090a0f]/85 px-4 py-2.5 text-sm text-white placeholder-slate-500 transition focus:border-amber-300 focus:outline-none"
             />
           </div>
 
@@ -121,6 +122,7 @@ export default function AdminLoginPage() {
           </button>
         </form>
       </div>
+      <AuthLoadingOverlay visible={loading} label="Signing in..." />
     </div>
   );
 }

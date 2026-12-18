@@ -6,6 +6,7 @@ import type {
 
 export interface PaymentNotificationInput {
   studentId: string;
+  registrationId?: string | null;
   paymentId: string;
   studentName: string;
   studentEmail: string;
@@ -41,18 +42,19 @@ export function buildPaymentVerificationNotificationEvent(
   input: PaymentNotificationInput
 ): BuiltNotificationEvent {
   const course = input.courseName || "AI/ML";
+  const displayRegId = input.registrationId || input.studentId;
   const safeName = escapeHtml(input.studentName);
-  const safeRegId = escapeHtml(input.studentId);
+  const safeRegId = escapeHtml(displayRegId);
   const safeCourse = escapeHtml(course);
   const safeLoginUrl = escapeHtml(input.loginUrl);
 
   if (input.verificationStatus === "APPROVED") {
-    const subject = `Perfionix AI — Payment Verified & Enrollment Approved (${input.studentId})`;
+    const subject = `Perfionix AI — Payment Verified & Enrollment Approved (${displayRegId})`;
     const textBody = [
       `Hello ${input.studentName},`,
       "",
       `Your payment verification for the Perfionix AI Training Program (${course}) is APPROVED.`,
-      `Registration ID: ${input.studentId}`,
+      `Registration ID: ${displayRegId}`,
       `Verified Amount: INR ${input.amount}`,
       `Verification Status: APPROVED`,
       "",
@@ -89,7 +91,7 @@ export function buildPaymentVerificationNotificationEvent(
       payload: {
         studentName: input.studentName,
         studentEmail: input.studentEmail,
-        registrationId: input.studentId,
+        registrationId: displayRegId,
         course,
         amount: input.amount,
         verificationStatus: "APPROVED",

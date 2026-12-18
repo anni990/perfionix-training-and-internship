@@ -44,7 +44,7 @@ export default function HomePage() {
     <div className="overflow-x-hidden">
       {/* DARK BAND 1: Hero Section with glowing 3D horizon orb below */}
       <section className="relative flex min-h-[82vh] flex-col items-center justify-start px-4 pt-14 pb-16 text-center sm:px-6 sm:pt-20">
-        <div className="mx-auto max-w-3xl space-y-5">
+        <div className="mx-auto max-w-4xl space-y-5">
           <div className="inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/[0.05] px-4 py-1.5 text-xs font-medium text-amber-200 backdrop-blur-md">
             <Image
               src="/images/perfionix-logo.svg"
@@ -57,7 +57,7 @@ export default function HomePage() {
           </div>
 
           <h1
-            className="mx-auto max-w-3xl bg-gradient-to-b from-white via-slate-100 to-slate-400 bg-clip-text pt-[0.04em] pb-[0.16em] text-center text-[clamp(2.2rem,5.2vw,4rem)] font-bold leading-[1.18] tracking-tight text-transparent"
+            className="mx-auto max-w-4xl bg-gradient-to-b from-white via-slate-100 to-slate-400 bg-clip-text pt-[0.04em] pb-[0.18em] text-center text-[clamp(1.85rem,4.6vw,3.55rem)] font-bold leading-[1.2] tracking-tight text-transparent"
             style={{ fontFamily: "var(--font-display)" }}
           >
             {PROGRAM_CONFIG.title}

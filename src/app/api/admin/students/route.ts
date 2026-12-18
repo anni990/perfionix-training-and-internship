@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import type { Prisma } from "@prisma/client";
 import { BRANCH_OPTIONS } from "@/config/program";
 import { getAdminSession } from "@/lib/auth";
-import { deletePaymentScreenshot, deleteResume } from "@/lib/cloudinary";
+import { deletePaymentScreenshot, deleteProfileImage, deleteResume } from "@/lib/cloudinary";
 import {
   ALL_FAILED_OR_REJECTED_STATUSES,
   ALL_PENDING_STATUSES,
@@ -31,6 +31,7 @@ function buildStudentWhere(params: URLSearchParams): Prisma.StudentWhereInput {
 
   if (search) {
     where.OR = [
+      { registration_id: { contains: search, mode: "insensitive" } },
       { student_name: { contains: search, mode: "insensitive" } },
       { email: { contains: search, mode: "insensitive" } },
       { mobile: { contains: search } },
@@ -102,9 +103,11 @@ export async function GET(request: NextRequest) {
         where,
         select: {
           id: true,
+          registration_id: true,
           student_name: true,
           college_name: true,
           branch: true,
+          academic_year: true,
           internship_course: true,
           mobile: true,
           email: true,
@@ -113,6 +116,8 @@ export async function GET(request: NextRequest) {
           technical_skills: true,
           resume_url: true,
           resume_filename: true,
+          profile_image_url: true,
+          profile_image_updated_at: true,
           registration_status: true,
           created_at: true,
           payments: {
@@ -166,13 +171,21 @@ export async function GET(request: NextRequest) {
       if (row.branch) branchSet.add(row.branch);
     }
 
-    const serializedStudents = students.map((s) => ({
-      ...s,
-      payments: s.payments.map((p) => ({
-        ...p,
-        amount: Number(p.amount),
-      })),
-    }));
+    const serializedStudents = students.map((s) => {
+      const ts = s.profile_image_updated_at?.getTime();
+      const imgUrl = s.profile_image_url
+        ? `${s.profile_image_url}${s.profile_image_url.includes("?") ? "&" : "?"}v=${ts ?? ""}`
+        : null;
+      return {
+        ...s,
+        profile_image_url: imgUrl,
+        profile_image_updated_at: s.profile_image_updated_at?.toISOString() ?? null,
+        payments: s.payments.map((p) => ({
+          ...p,
+          amount: Number(p.amount),
+        })),
+      };
+    });
 
     return NextResponse.json({
       students: serializedStudents,
@@ -241,6 +254,9 @@ export async function DELETE(request: NextRequest) {
     await Promise.all([
       ...screenshotUrls.map((url) => deletePaymentScreenshot(url)),
       ...students.map((s) => deleteResume(s.resume_url)),
+      ...students.map((s) =>
+        deleteProfileImage(s.profile_image_public_id, s.profile_image_url)
+      ),
     ]);
 
     return NextResponse.json({ ok: true, deletedCount: result.count });

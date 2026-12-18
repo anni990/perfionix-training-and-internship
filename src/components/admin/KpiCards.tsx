@@ -1,4 +1,5 @@
 import { CalendarClock, CheckCircle2, Clock, IndianRupee, Users, XCircle } from "lucide-react";
+import { AnimatedRevenueCounter } from "@/components/admin/AnimatedRevenueCounter";
 
 interface KpiCardsProps {
   totalStudents: number;
@@ -49,7 +50,7 @@ export function KpiCards({
             </span>
           </div>
           <p className="mt-3 text-3xl font-bold tracking-tight text-white">
-            ₹{totalPaymentsReceived.toLocaleString("en-IN")}
+            <AnimatedRevenueCounter value={totalPaymentsReceived} />
           </p>
           <p className="mt-1 text-xs text-slate-500">Confirmed &amp; verified payments</p>
         </div>

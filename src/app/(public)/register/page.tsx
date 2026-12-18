@@ -14,12 +14,12 @@ export default async function RegisterPage() {
 
   return (
     <div className="mx-auto max-w-6xl px-4 py-12 sm:px-6 sm:py-16">
-      <div className="mx-auto mb-10 max-w-2xl text-center">
+      <div className="mx-auto mb-10 max-w-3xl text-center">
         <p className="text-xs font-semibold uppercase tracking-[0.2em] text-amber-300">
           Student Registration
         </p>
         <h1
-          className="mt-2 bg-gradient-to-b from-white to-slate-300 bg-clip-text text-3xl font-bold text-transparent sm:text-4xl"
+          className="mt-2 bg-gradient-to-b from-white to-slate-300 bg-clip-text pb-[0.1em] text-2xl font-bold leading-[1.2] text-transparent sm:text-4xl"
           style={{ fontFamily: "var(--font-display)" }}
         >
           Register for {PROGRAM_CONFIG.title}

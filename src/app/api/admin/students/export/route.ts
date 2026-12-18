@@ -33,6 +33,7 @@ export async function GET(request: NextRequest) {
   const where: Prisma.StudentWhereInput = {};
   if (search) {
     where.OR = [
+      { registration_id: { contains: search, mode: "insensitive" } },
       { student_name: { contains: search, mode: "insensitive" } },
       { email: { contains: search, mode: "insensitive" } },
       { mobile: { contains: search } },
@@ -86,9 +87,11 @@ export async function GET(request: NextRequest) {
   });
 
   const headers = [
+    "Registration ID",
     "Student Name",
     "College Name",
     "Branch",
+    "Academic Year",
     "Internship Course",
     "Mobile Number",
     "Email",
@@ -110,9 +113,11 @@ export async function GET(request: NextRequest) {
   const rows = students.map((s) => {
     const latestPayment = s.payments[0];
     return [
+      s.registration_id ?? "Pending Approval",
       s.student_name,
       s.college_name,
       s.branch,
+      s.academic_year ?? "",
       s.internship_course ?? "",
       s.mobile,
       s.email,

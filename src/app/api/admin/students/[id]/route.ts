@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getAdminSession } from "@/lib/auth";
-import { deletePaymentScreenshot, deleteResume } from "@/lib/cloudinary";
+import { deletePaymentScreenshot, deleteProfileImage, deleteResume } from "@/lib/cloudinary";
 import { prisma } from "@/lib/prisma";
 import { reconcileCycleStateTx, runCycleTransaction } from "@/lib/registration-cycles";
 import {
@@ -9,6 +9,7 @@ import {
   normalizeUniqueStudentValues,
 } from "@/lib/student-uniqueness";
 import {
+  isValidAcademicYear,
   isValidBranch,
   isValidCollegeName,
   isValidEmail,
@@ -50,6 +51,11 @@ export async function PATCH(
       body?.college_name ?? existingStudent.college_name
     ).trim();
     const branch = String(body?.branch ?? existingStudent.branch).trim();
+    const rawAcademicYear =
+      body?.academic_year !== undefined
+        ? String(body.academic_year ?? "").trim()
+        : (existingStudent.academic_year ?? "");
+    const academic_year = rawAcademicYear || null;
     const rawCourse =
       body?.internship_course !== undefined
         ? String(body.internship_course ?? "").trim()
@@ -82,6 +88,9 @@ export async function PATCH(
     if (!isValidBranch(branch)) {
       fieldErrors.branch =
         "Please select a branch or enter your branch name (minimum 2 characters).";
+    }
+    if (academic_year && !isValidAcademicYear(academic_year)) {
+      fieldErrors.academic_year = "Academic year must be 2 to 40 characters.";
     }
     if (
       internship_course !== null
@@ -136,6 +145,7 @@ export async function PATCH(
         student_name,
         college_name,
         branch,
+        academic_year,
         internship_course,
         mobile: normalizedUnique.mobile!,
         email: normalizedUnique.email!,
@@ -145,9 +155,11 @@ export async function PATCH(
       },
       select: {
         id: true,
+        registration_id: true,
         student_name: true,
         college_name: true,
         branch: true,
+        academic_year: true,
         internship_course: true,
         mobile: true,
         email: true,
@@ -156,6 +168,7 @@ export async function PATCH(
         technical_skills: true,
         resume_url: true,
         resume_filename: true,
+        profile_image_url: true,
         registration_status: true,
         created_at: true,
         payments: {
@@ -231,6 +244,7 @@ export async function DELETE(
       ...student.payments.map((p) => deletePaymentScreenshot(p.screenshot_url)),
       ...student.doubts.map((d) => deletePaymentScreenshot(d.screenshot_url)),
       deleteResume(student.resume_url),
+      deleteProfileImage(student.profile_image_public_id, student.profile_image_url),
     ]);
 
     return NextResponse.json({ ok: true, deletedId: id });

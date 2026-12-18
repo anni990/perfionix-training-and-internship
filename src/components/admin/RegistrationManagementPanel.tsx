@@ -38,6 +38,7 @@ interface CycleSummary {
 
 interface CycleStudentRow {
   id: string;
+  registration_id?: string | null;
   student_name: string;
   email: string;
   mobile: string;
@@ -595,6 +596,11 @@ export function RegistrationManagementPanel() {
                     <div className="min-w-0">
                       <p className="truncate font-medium text-white">
                         {idx + 1}. {st.student_name}
+                        {st.registration_id ? (
+                          <span className="ml-2 font-mono text-[10px] text-cyan-300">
+                            ({st.registration_id})
+                          </span>
+                        ) : null}
                       </p>
                       <p className="truncate text-[11px] text-slate-400">
                         {st.email} · {st.mobile}

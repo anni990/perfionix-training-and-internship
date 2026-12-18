@@ -56,6 +56,7 @@ async function loadAdminRegistrationPayload(selectedCycleId?: string | null) {
     where: { cycle_id: targetCycleId },
     select: {
       id: true,
+      registration_id: true,
       student_name: true,
       email: true,
       mobile: true,

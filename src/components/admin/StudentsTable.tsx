@@ -64,9 +64,11 @@ interface StudentPaymentSummary {
 
 interface StudentRow {
   id: string;
+  registration_id: string | null;
   student_name: string;
   college_name: string;
   branch: string;
+  academic_year?: string | null;
   internship_course?: string | null;
   mobile: string;
   email: string;
@@ -75,6 +77,7 @@ interface StudentRow {
   technical_skills: string[];
   resume_url: string | null;
   resume_filename: string | null;
+  profile_image_url?: string | null;
   registration_status?: "Pending" | "Confirmed" | "Failed";
   created_at: string;
   payments: StudentPaymentSummary[];
@@ -191,6 +194,7 @@ export function StudentsTable() {
     ...p,
     student: {
       id: s.id,
+      registration_id: s.registration_id,
       student_name: s.student_name,
       email: s.email,
       mobile: s.mobile,
@@ -321,7 +325,7 @@ export function StudentsTable() {
                 setPage(1);
                 setSearch(e.target.value);
               }}
-              placeholder="Search name, email, mobile, UTR..."
+              placeholder="Search name, PERFIONIX ID, email, mobile, UTR..."
               className="w-full rounded-xl border border-white/10 bg-[#090a0f] py-2 pl-9 pr-3 text-sm text-white placeholder-slate-500 focus:border-amber-300 focus:outline-none"
             />
           </div>
@@ -520,11 +524,39 @@ export function StudentsTable() {
                         />
                       </td>
                       <td className="px-4 py-3.5 font-medium text-white">
-                        {s.student_name}
+                        <div className="flex items-center gap-2.5">
+                          {s.profile_image_url ? (
+                            /* eslint-disable-next-line @next/next/no-img-element */
+                            <img
+                              src={s.profile_image_url}
+                              alt={s.student_name}
+                              className="h-9 w-9 shrink-0 rounded-full border border-white/15 object-cover"
+                            />
+                          ) : (
+                            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-amber-400/30 bg-amber-400/10 text-xs font-bold text-amber-200">
+                              {s.student_name
+                                .split(/\s+/)
+                                .slice(0, 2)
+                                .map((part) => part[0]?.toUpperCase() || "")
+                                .join("")}
+                            </span>
+                          )}
+                          <div className="min-w-0">
+                            <p className="truncate font-medium text-white">
+                              {s.student_name}
+                            </p>
+                            <p className="mt-0.5 font-mono text-[11px] font-semibold text-cyan-300">
+                              {s.registration_id || "Pending ID"}
+                            </p>
+                          </div>
+                        </div>
                       </td>
                       <td className="px-4 py-3.5 text-slate-300">
                         <p>{s.college_name}</p>
-                        <p className="text-xs text-slate-400">{s.branch}</p>
+                        <p className="text-xs text-slate-400">
+                          {s.branch}
+                          {s.academic_year ? ` · ${s.academic_year}` : ""}
+                        </p>
                         {s.internship_course ? (
                           <span className="mt-1 inline-block rounded-md border border-amber-300/25 bg-amber-300/10 px-2 py-0.5 text-[11px] font-medium text-amber-200">
                             {s.internship_course}
@@ -762,6 +794,7 @@ export function StudentsTable() {
                                 student_name: s.student_name,
                                 college_name: s.college_name,
                                 branch: s.branch,
+                                academic_year: s.academic_year ?? null,
                                 internship_course: s.internship_course ?? null,
                                 mobile: s.mobile,
                                 email: s.email,

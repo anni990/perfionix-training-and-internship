@@ -10,8 +10,8 @@ export default function AdminTrainingPage() {
           Student Training Management
         </h1>
         <p className="mt-1 text-sm text-slate-400">
-          Publish batch-scoped assignments, grade GitHub submissions, resolve mentor
-          doubts, and schedule live IST training sessions.
+          Publish batch-scoped assignments, grade GitHub submissions, resolve student
+          doubts, and schedule IST training meetings.
         </p>
       </div>
 

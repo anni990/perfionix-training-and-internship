@@ -39,12 +39,18 @@ export function useAutoRefresh(
       trigger();
     };
 
+    const onOnline = () => {
+      trigger();
+    };
+
     window.addEventListener("focus", onFocus);
+    window.addEventListener("online", onOnline);
     document.addEventListener("visibilitychange", onVisibility);
 
     return () => {
       window.clearInterval(intervalId);
       window.removeEventListener("focus", onFocus);
+      window.removeEventListener("online", onOnline);
       document.removeEventListener("visibilitychange", onVisibility);
     };
   }, [intervalMs, enabled]);

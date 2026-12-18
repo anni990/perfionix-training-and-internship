@@ -352,3 +352,212 @@ export async function deleteResume(resumeUrl: string | null | undefined): Promis
     console.warn("Best-effort resume cleanup failed:", err);
   }
 }
+
+export function sanitizeDocumentFilename(
+  originalName: string,
+  ext: "pdf" | "doc" | "docx",
+  fallbackBase = "document"
+): string {
+  const base = path
+    .basename(originalName, path.extname(originalName))
+    .replace(/[^a-zA-Z0-9._-]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 80);
+  return `${base || fallbackBase}.${ext}`;
+}
+
+export async function storeAssignmentDocument(
+  buffer: Buffer,
+  meta: { mimeType: ResumeMimeType; ext: "pdf" | "doc" | "docx"; originalName: string }
+): Promise<{ storageUrl: string; publicId: string | null; sanitizedFilename: string }> {
+  const sanitizedFilename = sanitizeDocumentFilename(
+    meta.originalName,
+    meta.ext,
+    "assignment-doc"
+  );
+  const storedKey = `${Date.now()}-${crypto.randomUUID()}.${meta.ext}`;
+
+  if (isCloudinaryConfigured()) {
+    configureCloudinary();
+    const dataUri = `data:${meta.mimeType};base64,${buffer.toString("base64")}`;
+    const result = await cloudinary.uploader.upload(dataUri, {
+      folder: "perfionix/assignment-docs",
+      resource_type: "raw",
+      public_id: storedKey,
+      use_filename: false,
+    });
+    return {
+      storageUrl: result.secure_url,
+      publicId: result.public_id,
+      sanitizedFilename,
+    };
+  }
+
+  if (process.env.VERCEL === "1") {
+    throw new Error("Cloudinary credentials are required for file storage on Vercel.");
+  }
+
+  const dir = path.join(process.cwd(), "storage", "assignment-docs");
+  await fs.mkdir(dir, { recursive: true });
+  await fs.writeFile(path.join(dir, storedKey), buffer);
+
+  return {
+    storageUrl: `local-assignment-doc://${storedKey}`,
+    publicId: null,
+    sanitizedFilename,
+  };
+}
+
+export async function fetchAssignmentDocumentBuffer(
+  storageUrl: string,
+  publicId?: string | null
+): Promise<Buffer | null> {
+  if (storageUrl.startsWith("local-assignment-doc://")) {
+    const safeName = path.basename(storageUrl.slice("local-assignment-doc://".length));
+    const filePath = path.join(process.cwd(), "storage", "assignment-docs", safeName);
+    return fs.readFile(filePath).catch(() => null);
+  }
+
+  if (isCloudinaryConfigured()) {
+    const resolvedPublicId = publicId || extractCloudinaryRawPublicId(storageUrl);
+    if (resolvedPublicId) {
+      configureCloudinary();
+      const signedUrl = cloudinary.utils.private_download_url(resolvedPublicId, "", {
+        resource_type: "raw",
+        type: "upload",
+        expires_at: Math.floor(Date.now() / 1000) + 300,
+      });
+      const signedRes = await fetch(signedUrl, { cache: "no-store" });
+      if (signedRes.ok) {
+        return Buffer.from(await signedRes.arrayBuffer());
+      }
+    }
+  }
+
+  const upstream = await fetch(storageUrl, { cache: "no-store" });
+  if (!upstream.ok) {
+    return null;
+  }
+  return Buffer.from(await upstream.arrayBuffer());
+}
+
+export async function deleteAssignmentDocument(
+  storageUrl: string | null | undefined,
+  publicId?: string | null
+): Promise<void> {
+  if (!storageUrl) return;
+  try {
+    if (storageUrl.startsWith("local-assignment-doc://")) {
+      const safeName = path.basename(storageUrl.slice("local-assignment-doc://".length));
+      const filePath = path.join(process.cwd(), "storage", "assignment-docs", safeName);
+      await fs.unlink(filePath).catch(() => {});
+      return;
+    }
+
+    if (isCloudinaryConfigured()) {
+      const resolvedPublicId = publicId || extractCloudinaryRawPublicId(storageUrl);
+      if (resolvedPublicId) {
+        configureCloudinary();
+        await cloudinary.uploader.destroy(resolvedPublicId, { resource_type: "raw" });
+      }
+    }
+  } catch (err) {
+    console.warn("Best-effort assignment attachment cleanup failed:", err);
+  }
+}
+
+export async function storeProfileImage(
+  buffer: Buffer,
+  mimeType: ImageMimeType,
+  studentId: string
+): Promise<{ url: string; publicId: string }> {
+  const ext =
+    mimeType === "image/png"
+      ? "png"
+      : mimeType === "image/webp"
+        ? "webp"
+        : "jpg";
+  const uniqueKey = `${studentId}-${Date.now()}-${crypto.randomUUID()}`;
+
+  if (isCloudinaryConfigured()) {
+    configureCloudinary();
+    const dataUri = `data:${mimeType};base64,${buffer.toString("base64")}`;
+    const result = await cloudinary.uploader.upload(dataUri, {
+      folder: "perfionix/profile-images",
+      resource_type: "image",
+      type: "upload",
+      public_id: uniqueKey,
+      allowed_formats: ["jpg", "jpeg", "png", "webp"],
+      overwrite: true,
+    });
+    return {
+      url: result.secure_url,
+      publicId: result.public_id,
+    };
+  }
+
+  if (process.env.VERCEL === "1") {
+    throw new Error("Cloudinary credentials are required for file storage on Vercel.");
+  }
+
+  const filename = `${uniqueKey}.${ext}`;
+  const dir = path.join(process.cwd(), "storage", "profile-images");
+  await fs.mkdir(dir, { recursive: true });
+  await fs.writeFile(path.join(dir, filename), buffer);
+
+  return {
+    url: `/api/training/profile-image/${encodeURIComponent(studentId)}?file=${encodeURIComponent(filename)}`,
+    publicId: `local:${filename}`,
+  };
+}
+
+export async function readLocalProfileImageBuffer(
+  filename: string
+): Promise<{ buffer: Buffer; contentType: string } | null> {
+  const safeName = path.basename(filename);
+  if (!safeName || safeName !== filename) return null;
+  const filePath = path.join(process.cwd(), "storage", "profile-images", safeName);
+  try {
+    const buffer = await fs.readFile(filePath);
+    const ext = path.extname(safeName).toLowerCase();
+    const contentType =
+      ext === ".png"
+        ? "image/png"
+        : ext === ".webp"
+          ? "image/webp"
+          : "image/jpeg";
+    return { buffer, contentType };
+  } catch {
+    return null;
+  }
+}
+
+export async function deleteProfileImage(
+  publicId: string | null | undefined,
+  imageUrl?: string | null
+): Promise<void> {
+  try {
+    if (publicId?.startsWith("local:")) {
+      const safeName = path.basename(publicId.slice("local:".length));
+      if (safeName) {
+        const filePath = path.join(process.cwd(), "storage", "profile-images", safeName);
+        await fs.unlink(filePath).catch(() => {});
+      }
+      return;
+    }
+
+    if (isCloudinaryConfigured()) {
+      const resolvedPublicId =
+        publicId || (imageUrl ? extractCloudinaryImageInfo(imageUrl)?.publicId : null);
+      if (resolvedPublicId) {
+        configureCloudinary();
+        await cloudinary.uploader.destroy(resolvedPublicId, {
+          resource_type: "image",
+          type: "upload",
+        });
+      }
+    }
+  } catch (err) {
+    console.warn("Best-effort profile image cleanup failed:", err);
+  }
+}

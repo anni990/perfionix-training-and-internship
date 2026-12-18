@@ -1,4 +1,7 @@
+import { Prisma } from "@prisma/client";
 import { NextResponse } from "next/server";
+import { NO_STORE_CACHE_HEADERS } from "@/lib/app-version";
+import { isTasksComingSoonMode } from "@/lib/payment-gateway";
 import { prisma } from "@/lib/prisma";
 import {
   getStudentAuthContext,
@@ -8,11 +11,17 @@ import {
 } from "@/lib/student-auth";
 import {
   buildBatchVisibilityWhere,
-  formatIstDateLabel,
-  formatTimeDisplayIst,
 } from "@/lib/student-portal";
+import {
+  listDynamicTrainingModules,
+  serializeAttachment,
+  serializeMeeting,
+} from "@/lib/training-modules";
+import { listStudentNotificationsSafe } from "@/lib/student-notifications";
+import { isSubmissionLate } from "@/lib/submission-helpers";
 
 export const dynamic = "force-dynamic";
+export const revalidate = 0;
 
 export async function GET() {
   const ctx = await getStudentAuthContext();
@@ -27,11 +36,13 @@ export async function GET() {
           "Training dashboard access is restricted until your payment verification is approved.",
         portalStatus: ctx.portalStatus,
       },
-      { status: 403 }
+      { status: 403, headers: NO_STORE_CACHE_HEADERS }
     );
   }
 
   try {
+    const tasksComingSoonMode = await isTasksComingSoonMode();
+
     const legacyFallbackCycle = !ctx.student.cycle_id
       ? await prisma.registrationCycle.findFirst({
           where: { cycle_number: 1 },
@@ -44,37 +55,72 @@ export async function GET() {
       legacyFallbackCycle?.id ?? null
     );
 
-    const [assignments, submissions, doubts, meetings] = await Promise.all([
-      prisma.assignment.findMany({
-        where: {
-          is_published: true,
-          ...batchScopeWhere,
-        },
-        orderBy: [{ deadline: "asc" }, { published_at: "desc" }],
-      }),
-      prisma.assignmentSubmission.findMany({
-        where: { student_id: ctx.student.id },
-        orderBy: { updated_at: "desc" },
-      }),
-      prisma.mentorDoubt.findMany({
-        where: { student_id: ctx.student.id },
-        include: {
-          assignment: {
-            select: { id: true, title: true, module_name: true },
-          },
-          replies: {
-            orderBy: { created_at: "asc" },
-          },
-        },
-        orderBy: { created_at: "desc" },
-      }),
+    const [modules, assignments, submissions, doubts, meetings, notificationState] =
+      await Promise.all([
+        listDynamicTrainingModules(),
+        tasksComingSoonMode
+          ? Promise.resolve([])
+          : prisma.assignment.findMany({
+              where: {
+                is_published: true,
+                is_archived: false,
+                ...batchScopeWhere,
+              },
+              include: {
+                attachments: {
+                  orderBy: [{ sort_order: "asc" }, { created_at: "asc" }],
+                },
+              },
+              orderBy: [{ published_at: "asc" }, { id: "asc" }],
+            }),
+        tasksComingSoonMode
+          ? Promise.resolve([])
+          : prisma.assignmentSubmission.findMany({
+              where: { student_id: ctx.student.id },
+              include: {
+                assignment: {
+                  select: {
+                    id: true,
+                    title: true,
+                    description: true,
+                    module_name: true,
+                    deadline: true,
+                    max_marks: true,
+                    attachments: {
+                      orderBy: [{ sort_order: "asc" }, { created_at: "asc" }],
+                    },
+                  },
+                },
+              },
+              orderBy: [{ submitted_at: "desc" }, { updated_at: "desc" }],
+            }),
+        tasksComingSoonMode
+          ? Promise.resolve([])
+          : prisma.mentorDoubt.findMany({
+              where: { student_id: ctx.student.id },
+              include: {
+                assignment: {
+                  select: { id: true, title: true, module_name: true },
+                },
+                replies: {
+                  orderBy: { created_at: "asc" },
+                },
+              },
+              orderBy: { created_at: "desc" },
+            }),
       prisma.trainingMeeting.findMany({
         where: {
           is_active: true,
+          is_cancelled: false,
           ...batchScopeWhere,
+        },
+        include: {
+          cycle: { select: { name: true } },
+          module: { select: { id: true, name: true } },
         },
         orderBy: { starts_at: "asc" },
       }),
+      listStudentNotificationsSafe(ctx.student.id, 40),
     ]);
 
     const submissionByAssignment = new Map(
@@ -91,6 +137,7 @@ export async function GET() {
         published_at: a.published_at.toISOString(),
         deadline: a.deadline?.toISOString() ?? null,
         max_marks: a.max_marks,
+        attachments: a.attachments.map(serializeAttachment),
         submission: sub
           ? {
               id: sub.id,
@@ -144,6 +191,27 @@ export async function GET() {
           ) / 10
         : null;
 
+    const hasResolvedByField = Boolean(
+      (
+        Prisma as unknown as {
+          MentorDoubtScalarFieldEnum?: Record<string, string>;
+        }
+      ).MentorDoubtScalarFieldEnum?.resolved_by
+    );
+    const resolvedByMap = new Map<string, string | null>();
+    if (!hasResolvedByField && doubts.some((d) => d.status === "RESOLVED")) {
+      const rawResolved = await prisma.$queryRaw<
+        Array<{ id: string; resolved_by: string | null }>
+      >`
+        SELECT "id", "resolved_by"
+        FROM "MentorDoubt"
+        WHERE "student_id" = ${ctx.student.id} AND "status" = 'RESOLVED'
+      `;
+      for (const row of rawResolved) {
+        resolvedByMap.set(row.id, row.resolved_by ?? null);
+      }
+    }
+
     const serializedDoubts = doubts.map((d) => ({
       id: d.id,
       title: d.title,
@@ -157,6 +225,10 @@ export async function GET() {
         : null,
       status: d.status,
       resolved_at: d.resolved_at?.toISOString() ?? null,
+      resolved_by:
+        (d as { resolved_by?: string | null }).resolved_by ??
+        resolvedByMap.get(d.id) ??
+        null,
       created_at: d.created_at.toISOString(),
       updated_at: d.updated_at.toISOString(),
       replies: d.replies.map((r) => ({
@@ -173,27 +245,12 @@ export async function GET() {
     ).length;
     const pendingDoubtsCount = serializedDoubts.length - resolvedDoubtsCount;
 
-    const serializedMeetings = meetings.map((m) => {
-      const { dateLabel, dayName } = formatIstDateLabel(m.meeting_date_ist);
-      return {
-        id: m.id,
-        title: m.title,
-        topic: m.topic,
-        meeting_date_ist: m.meeting_date_ist,
-        date_label_ist: dateLabel,
-        day_name_ist: dayName,
-        start_time_ist: formatTimeDisplayIst(m.start_time_ist),
-        end_time_ist: formatTimeDisplayIst(m.end_time_ist),
-        starts_at: m.starts_at.toISOString(),
-        ends_at: m.ends_at.toISOString(),
-        meeting_link: m.meeting_link,
-        instructor_name: m.instructor_name,
-        is_upcoming: m.ends_at >= now,
-      };
-    });
+    const serializedMeetings = meetings.map((m) => serializeMeeting(m, now));
 
     const nextMeeting =
-      serializedMeetings.find((m) => m.is_upcoming) ?? null;
+      serializedMeetings.find(
+        (m) => m.status === "IN_PROGRESS" || m.status === "UPCOMING"
+      ) ?? null;
 
     const activityItems: Array<{
       id: string;
@@ -242,23 +299,42 @@ export async function GET() {
         subtitle: d.module_name || d.assignment_title || "AI/ML Module",
         timestamp: d.created_at,
       });
-      const latestReply = d.replies[d.replies.length - 1];
-      if (latestReply) {
+      for (const reply of d.replies) {
         activityItems.push({
-          id: `reply-${latestReply.id}`,
+          id: `reply-${reply.id}`,
           type: "REPLY",
           title: `Mentor replied on "${d.title}"`,
-          subtitle: latestReply.message,
-          timestamp: latestReply.created_at,
+          subtitle: reply.message,
+          timestamp: reply.created_at,
+        });
+      }
+      if (d.status === "RESOLVED" && d.resolved_at) {
+        activityItems.push({
+          id: `doubt-resolved-${d.id}`,
+          type: "VERIFIED",
+          title: `Doubt resolved: "${d.title}"`,
+          subtitle: d.resolved_by
+            ? `Resolved by ${d.resolved_by}`
+            : "Marked as resolved by mentor team",
+          timestamp: d.resolved_at,
         });
       }
     }
 
-    activityItems.sort(
-      (a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime()
+    const dedupedActivityMap = new Map<string, (typeof activityItems)[number]>();
+    for (const item of activityItems) {
+      dedupedActivityMap.set(item.id, item);
+    }
+    const sortedActivities = Array.from(dedupedActivityMap.values()).sort(
+      (a, b) => {
+        const diff =
+          new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime();
+        return diff !== 0 ? diff : a.id.localeCompare(b.id);
+      }
     );
 
     return NextResponse.json({
+      tasksComingSoonMode,
       student: sanitizeStudentRecord(ctx.student),
       latestPayment: ctx.latestPayment
         ? serializePaymentForPortal(ctx.latestPayment)
@@ -277,16 +353,42 @@ export async function GET() {
         averagePercentage,
       },
       assignments: assignmentItems,
+      submissions: submissions.map((s) => ({
+        id: s.id,
+        assignment_id: s.assignment_id,
+        assignment_title: s.assignment.title,
+        assignment_description: s.assignment.description,
+        module_name: s.assignment.module_name,
+        max_marks: s.assignment.max_marks,
+        deadline: s.assignment.deadline?.toISOString() ?? null,
+        attachments: s.assignment.attachments.map(serializeAttachment),
+        github_url: s.github_url,
+        branch_name: s.branch_name,
+        note: s.note,
+        status: s.status,
+        marks: s.marks,
+        feedback: s.feedback,
+        graded_by: s.graded_by,
+        is_late: isSubmissionLate(s.submitted_at, s.assignment.deadline),
+        submitted_at: s.submitted_at.toISOString(),
+        updated_at: s.updated_at.toISOString(),
+        graded_at: s.graded_at?.toISOString() ?? null,
+      })),
+      modules,
       doubts: serializedDoubts,
       meetings: serializedMeetings,
       nextMeeting,
-      recentActivity: activityItems.slice(0, 8),
-    });
+      notifications: notificationState.notifications,
+      unreadNotificationsCount: notificationState.unreadCount,
+      recentActivity: sortedActivities,
+    },
+    { headers: NO_STORE_CACHE_HEADERS }
+  );
   } catch (error) {
     console.error("Student dashboard load error:", error);
     return NextResponse.json(
       { error: "Unable to load student dashboard data." },
-      { status: 500 }
+      { status: 500, headers: NO_STORE_CACHE_HEADERS }
     );
   }
 }

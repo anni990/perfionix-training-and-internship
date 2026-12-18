@@ -62,15 +62,23 @@ export async function POST(request: NextRequest) {
       where: { email },
       include: {
         cycle: true,
+        registration_id_mapping: { select: { old_registration_id: true } },
         payments: {
           orderBy: { created_at: "desc" },
         },
       },
     });
 
+    const matchesRegId =
+      student !== null &&
+      (student.id === registrationId ||
+        (student.registration_id ?? "").toUpperCase() ===
+          registrationId.toUpperCase() ||
+        student.registration_id_mapping?.old_registration_id === registrationId);
+
     if (
       !student ||
-      student.id !== registrationId ||
+      !matchesRegId ||
       normalizeMobile(student.mobile) !== mobile
     ) {
       return NextResponse.json(

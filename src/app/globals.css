@@ -77,6 +77,56 @@ input[type="radio"] {
   box-shadow: 0 20px 45px -16px rgba(250, 204, 21, 0.18), 0 8px 24px -12px rgba(34, 211, 238, 0.16);
 }
 
+.auth-dark-input {
+  color-scheme: dark;
+  caret-color: #ffffff;
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
+}
+
+input.auth-dark-input:-webkit-autofill,
+input.auth-dark-input:-webkit-autofill:hover,
+input.auth-dark-input:-webkit-autofill:focus,
+input.auth-dark-input:-webkit-autofill:active,
+input.auth-dark-input:autofill {
+  color-scheme: dark;
+  -webkit-text-fill-color: #ffffff !important;
+  color: #ffffff !important;
+  caret-color: #ffffff !important;
+  -webkit-box-shadow: 0 0 0 1000px rgba(9, 10, 15, 0.92) inset !important;
+  box-shadow: 0 0 0 1000px rgba(9, 10, 15, 0.92) inset !important;
+  background-color: rgba(9, 10, 15, 0.85) !important;
+  background-clip: padding-box;
+  transition:
+    background-color 999999s ease-in-out 0s,
+    color 999999s ease-in-out 0s,
+    border-color 150ms cubic-bezier(0.4, 0, 0.2, 1) !important;
+}
+
+.perfionix-scrollbar {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(148, 163, 184, 0.32) transparent;
+  -webkit-overflow-scrolling: touch;
+  scroll-behavior: smooth;
+}
+
+.perfionix-scrollbar::-webkit-scrollbar {
+  width: 6px;
+}
+
+.perfionix-scrollbar::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.perfionix-scrollbar::-webkit-scrollbar-thumb {
+  background-color: rgba(148, 163, 184, 0.28);
+  border-radius: 9999px;
+}
+
+.perfionix-scrollbar::-webkit-scrollbar-thumb:hover {
+  background-color: rgba(250, 204, 21, 0.45);
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

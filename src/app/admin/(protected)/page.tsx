@@ -11,6 +11,7 @@ import { AdminAutoRefresh } from "@/components/admin/AdminAutoRefresh";
 import { KpiCards } from "@/components/admin/KpiCards";
 import { PaymentGatewayManagementCard } from "@/components/admin/PaymentGatewayManagementCard";
 import { RegistrationsChart } from "@/components/admin/RegistrationsChart";
+import { TasksComingSoonCard } from "@/components/admin/TasksComingSoonCard";
 
 export const dynamic = "force-dynamic";
 
@@ -113,6 +114,8 @@ export default async function AdminDashboardPage() {
       />
 
       <PaymentGatewayManagementCard initialConfig={gatewayConfig} />
+
+      <TasksComingSoonCard initialConfig={gatewayConfig} />
 
       <div className="grid gap-6 lg:grid-cols-12">
         <div className="lg:col-span-7">

@@ -7,6 +7,8 @@ export const TRAINING_MODULES = [
   "Capstone & MLOps",
 ] as const;
 
+export const TRAINING_BROADCAST_CHANNEL = "perfionix-training-updates";
+
 export function buildBatchVisibilityWhere(
   studentCycleId: string | null,
   fallbackLegacyCycleId?: string | null
@@ -133,6 +135,32 @@ export function formatTimeDisplayIst(rawTime: string): string {
   const period = h >= 12 ? "PM" : "AM";
   const h12 = h % 12 === 0 ? 12 : h % 12;
   return `${String(h12).padStart(2, "0")}:${m} ${period}`;
+}
+
+export function normalizeTime24Ist(rawTime: string): string {
+  const trimmed = rawTime.trim().toUpperCase();
+  const h24 = trimmed.match(/^(\d{1,2}):(\d{2})$/);
+  if (h24) {
+    return `${String(Number(h24[1])).padStart(2, "0")}:${h24[2]}`;
+  }
+  const amPm = trimmed.match(/^(\d{1,2}):(\d{2})\s*(AM|PM)$/);
+  if (amPm) {
+    let h = Number(amPm[1]);
+    const m = amPm[2];
+    if (amPm[3] === "PM" && h !== 12) h += 12;
+    if (amPm[3] === "AM" && h === 12) h = 0;
+    return `${String(h).padStart(2, "0")}:${m}`;
+  }
+  return rawTime.trim();
+}
+
+export function formatIstDateDdMmYyyy(dateStr: string): string {
+  const trimmed = dateStr.trim();
+  const match = trimmed.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (match) {
+    return `${match[3]}/${match[2]}/${match[1]}`;
+  }
+  return trimmed;
 }
 
 export function formatIstDateLabel(dateStr: string): {

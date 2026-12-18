@@ -14,9 +14,17 @@ const LINKEDIN_URL =
   process.env.NEXT_PUBLIC_SOCIAL_LINKEDIN ||
   "https://www.linkedin.com/company/perfionix-ai/";
 
+const DEFAULT_PROGRAM_TITLE =
+  "Perfionix AI Internship and Mentorship Program";
+const rawProgramTitle = process.env.NEXT_PUBLIC_PROGRAM_TITLE?.trim();
+const RESOLVED_PROGRAM_TITLE =
+  !rawProgramTitle || rawProgramTitle === "Perfionix AI Training Program"
+    ? DEFAULT_PROGRAM_TITLE
+    : rawProgramTitle;
+
 export const PROGRAM_CONFIG = {
   brandName: "Perfionix AI",
-  title: process.env.NEXT_PUBLIC_PROGRAM_TITLE || "Perfionix AI Training Program",
+  title: RESOLVED_PROGRAM_TITLE,
   tagline:
     process.env.NEXT_PUBLIC_PROGRAM_TAGLINE ||
     "Master Applied AI, Machine Learning, and Generative AI through real engineering projects and guided mentorship.",

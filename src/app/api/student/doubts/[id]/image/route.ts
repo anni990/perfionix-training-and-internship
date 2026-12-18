@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
+import { NO_STORE_CACHE_HEADERS } from "@/lib/app-version";
 import { getAdminSession } from "@/lib/auth";
 import { fetchPaymentScreenshotBuffer } from "@/lib/cloudinary";
+import { isTasksComingSoonMode } from "@/lib/payment-gateway";
 import { prisma } from "@/lib/prisma";
 import { getStudentAuthContext } from "@/lib/student-auth";
 
@@ -20,6 +22,16 @@ export async function GET(
 
   if (!adminSession && !studentCtx) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
+  if (!adminSession && (await isTasksComingSoonMode())) {
+    return NextResponse.json(
+      {
+        error: "Tasks Coming Soon Mode is enabled. Doubt images are temporarily unavailable.",
+        tasksComingSoonMode: true,
+      },
+      { status: 403, headers: NO_STORE_CACHE_HEADERS }
+    );
   }
 
   const doubt = await prisma.mentorDoubt.findUnique({
