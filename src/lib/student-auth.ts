@@ -1,13 +1,13 @@
 import crypto from "node:crypto";
 import { NextResponse } from "next/server";
 import { cookies } from "next/headers";
-import type {
-  Payment,
-  PaymentVerificationStatus,
-  RegistrationCycle,
-  Student,
-} from "@prisma/client";
-import { prisma } from "@/lib/prisma";
+import {
+  db,
+  type Payment,
+  type PaymentVerificationStatus,
+  type RegistrationCycle,
+  type Student,
+} from "@/lib/db";
 import {
   STUDENT_COOKIE_NAME,
   signStudentToken,
@@ -33,7 +33,7 @@ export async function createStudentSessionCookieValue(input: {
     : 24 * 60 * 60;
   const expiresAt = new Date(Date.now() + maxAgeSeconds * 1000);
 
-  await prisma.studentSession.create({
+  await db.studentSession.create({
     data: {
       student_id: input.studentId,
       token_hash: hashSessionTokenId(jti),
@@ -185,7 +185,7 @@ export async function getStudentAuthContextFromToken(
   const tokenHash = hashSessionTokenId(verified.jti);
   const now = new Date();
 
-  const dbSession = await prisma.studentSession.findUnique({
+  const dbSession = await db.studentSession.findUnique({
     where: { token_hash: tokenHash },
     include: {
       student: {
@@ -230,7 +230,7 @@ export async function revokeCurrentStudentSession(token: string | undefined) {
   const verified = await verifyStudentToken(token);
   if (!verified) return;
 
-  await prisma.studentSession.updateMany({
+  await db.studentSession.updateMany({
     where: {
       token_hash: hashSessionTokenId(verified.jti),
       revoked_at: null,

@@ -1,5 +1,4 @@
-import { Prisma } from "@prisma/client";
-import { prisma } from "@/lib/prisma";
+import { db, UniqueConstraintError, type StudentWhere } from "@/lib/db";
 import {
   DUPLICATE_FIELD_ERRORS,
   normalizeEmail,
@@ -41,7 +40,7 @@ export async function findStudentDuplicates(
   values: NormalizedUniqueStudentValues,
   excludeStudentId?: string
 ): Promise<Partial<Record<UniqueStudentField, string>>> {
-  const orConditions: Prisma.StudentWhereInput[] = [];
+  const orConditions: StudentWhere[] = [];
 
   if (values.mobile) {
     orConditions.push({ mobile: values.mobile });
@@ -60,7 +59,7 @@ export async function findStudentDuplicates(
     return {};
   }
 
-  const matches = await prisma.student.findMany({
+  const matches = await db.student.findMany({
     where: {
       ...(excludeStudentId ? { NOT: { id: excludeStudentId } } : {}),
       OR: orConditions,
@@ -100,28 +99,18 @@ export async function findStudentDuplicates(
 }
 
 /**
- * Maps a Prisma P2002 unique constraint error on Student into field-level messages.
+ * Maps a unique constraint error on Student into field-level messages.
  */
-export function mapPrismaUniqueError(
+export function mapUniqueError(
   error: unknown
 ): Partial<Record<UniqueStudentField, string>> | null {
-  if (
-    !(error instanceof Prisma.PrismaClientKnownRequestError) ||
-    error.code !== "P2002"
-  ) {
+  if (!(error instanceof UniqueConstraintError)) {
     return null;
   }
 
-  const target = error.meta?.target;
-  const targets = Array.isArray(target)
-    ? target.map(String)
-    : typeof target === "string"
-      ? [target]
-      : [];
-
   const fieldErrors: Partial<Record<UniqueStudentField, string>> = {};
   for (const field of ["mobile", "email", "linkedin_url", "github_url"] as const) {
-    if (targets.some((t) => t.includes(field))) {
+    if (error.fields.includes(field)) {
       fieldErrors[field] = DUPLICATE_FIELD_ERRORS[field];
     }
   }

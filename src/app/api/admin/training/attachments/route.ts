@@ -6,7 +6,7 @@ import {
   deleteAssignmentDocument,
   storeAssignmentDocument,
 } from "@/lib/cloudinary";
-import { prisma } from "@/lib/prisma";
+import { db } from "@/lib/db";
 import { notifyPublishedAssignmentResourcesUpdated } from "@/lib/student-notifications";
 import {
   cleanupOrphanedAssignmentAttachments,
@@ -63,7 +63,7 @@ export async function POST(request: NextRequest) {
       : null;
 
     if (assignmentId) {
-      const exists = await prisma.assignment.findUnique({
+      const exists = await db.assignment.findUnique({
         where: { id: assignmentId },
         select: { id: true },
       });
@@ -131,13 +131,13 @@ export async function POST(request: NextRequest) {
     uploadedPublicId = stored.publicId;
 
     const maxSort = assignmentId
-      ? await prisma.assignmentAttachment.aggregate({
+      ? await db.assignmentAttachment.aggregate({
           where: { assignment_id: assignmentId },
           _max: { sort_order: true },
         })
       : { _max: { sort_order: -1 } };
 
-    const created = await prisma.assignmentAttachment.create({
+    const created = await db.assignmentAttachment.create({
       data: {
         assignment_id: assignmentId,
         display_name: displayNameInput || stored.sanitizedFilename,

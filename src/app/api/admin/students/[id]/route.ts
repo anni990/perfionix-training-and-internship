@@ -1,11 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getAdminSession } from "@/lib/auth";
 import { deletePaymentScreenshot, deleteProfileImage, deleteResume } from "@/lib/cloudinary";
-import { prisma } from "@/lib/prisma";
+import { db } from "@/lib/db";
 import { reconcileCycleStateTx, runCycleTransaction } from "@/lib/registration-cycles";
 import {
   findStudentDuplicates,
-  mapPrismaUniqueError,
+  mapUniqueError,
   normalizeUniqueStudentValues,
 } from "@/lib/student-uniqueness";
 import {
@@ -37,7 +37,7 @@ export async function PATCH(
   }
 
   try {
-    const existingStudent = await prisma.student.findUnique({ where: { id } });
+    const existingStudent = await db.student.findUnique({ where: { id } });
     if (!existingStudent) {
       return NextResponse.json({ error: "Student not found." }, { status: 404 });
     }
@@ -139,7 +139,7 @@ export async function PATCH(
       );
     }
 
-    const updated = await prisma.student.update({
+    const updated = await db.student.update({
       where: { id },
       data: {
         student_name,
@@ -188,7 +188,7 @@ export async function PATCH(
 
     return NextResponse.json({ student: updated });
   } catch (error) {
-    const uniqueErrors = mapPrismaUniqueError(error);
+    const uniqueErrors = mapUniqueError(error);
     if (uniqueErrors) {
       return NextResponse.json(
         { error: Object.values(uniqueErrors)[0], fieldErrors: uniqueErrors },
@@ -219,7 +219,7 @@ export async function DELETE(
   }
 
   try {
-    const student = await prisma.student.findUnique({
+    const student = await db.student.findUnique({
       where: { id },
       include: {
         payments: {

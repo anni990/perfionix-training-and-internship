@@ -1,4 +1,4 @@
-import { prisma } from "@/lib/prisma";
+import { db } from "@/lib/db";
 
 export interface AdminNotificationRecord {
   id: string;
@@ -41,7 +41,7 @@ export async function notifyAdminStudentSubmitted(params: {
   const message = `${studentTag} ${isResubmission ? "updated their submission for" : "submitted"} "${assignmentTitle}".`;
   const idempotencyKey = `ADM_SUB:${submissionId}:${submissionKey}`;
 
-  await prisma.adminNotification.upsert({
+  await db.adminNotification.upsert({
     where: { idempotency_key: idempotencyKey },
     update: {},
     create: {
@@ -61,11 +61,11 @@ export async function listAdminNotificationsSafe(limit = 30): Promise<{
   unreadCount: number;
 }> {
   const [rows, unreadCount] = await Promise.all([
-    prisma.adminNotification.findMany({
+    db.adminNotification.findMany({
       orderBy: [{ created_at: "desc" }, { id: "desc" }],
       take: limit,
     }),
-    prisma.adminNotification.count({
+    db.adminNotification.count({
       where: { is_read: false },
     }),
   ]);
@@ -88,12 +88,12 @@ export async function listAdminNotificationsSafe(limit = 30): Promise<{
 
 export async function markAdminNotificationReadSafe(notificationId?: string): Promise<void> {
   if (notificationId) {
-    await prisma.adminNotification.updateMany({
+    await db.adminNotification.updateMany({
       where: { id: notificationId, is_read: false },
       data: { is_read: true, read_at: new Date() },
     });
   } else {
-    await prisma.adminNotification.updateMany({
+    await db.adminNotification.updateMany({
       where: { is_read: false },
       data: { is_read: true, read_at: new Date() },
     });

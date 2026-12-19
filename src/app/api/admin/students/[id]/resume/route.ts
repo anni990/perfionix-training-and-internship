@@ -2,7 +2,7 @@ import path from "node:path";
 import { NextRequest, NextResponse } from "next/server";
 import { getAdminSession } from "@/lib/auth";
 import { fetchResumeBuffer } from "@/lib/cloudinary";
-import { prisma } from "@/lib/prisma";
+import { db } from "@/lib/db";
 
 function getResumeContentType(filename: string): {
   contentType: string;
@@ -40,7 +40,7 @@ export async function GET(
   }
 
   try {
-    const student = await prisma.student.findUnique({
+    const student = await db.student.findUnique({
       where: { id },
       select: {
         student_name: true,

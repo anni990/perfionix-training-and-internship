@@ -2,7 +2,7 @@ import { revalidatePath } from "next/cache";
 import { NextRequest, NextResponse } from "next/server";
 import { NO_STORE_CACHE_HEADERS } from "@/lib/app-version";
 import { getAdminSession } from "@/lib/auth";
-import { prisma } from "@/lib/prisma";
+import { db } from "@/lib/db";
 
 export const dynamic = "force-dynamic";
 
@@ -27,7 +27,7 @@ export async function PATCH(
   }
 
   try {
-    const existing = await prisma.trainingModule.findUnique({ where: { id } });
+    const existing = await db.trainingModule.findUnique({ where: { id } });
     if (!existing) {
       return NextResponse.json(
         { error: "Training module not found." },
@@ -68,7 +68,7 @@ export async function PATCH(
       );
     }
 
-    const duplicate = await prisma.trainingModule.findFirst({
+    const duplicate = await db.trainingModule.findFirst({
       where: {
         id: { not: id },
         name: {
@@ -86,7 +86,7 @@ export async function PATCH(
       );
     }
 
-    const updated = await prisma.$transaction(async (tx) => {
+    const updated = await db.$transaction(async (tx) => {
       const saved = await tx.trainingModule.update({
         where: { id },
         data: {
@@ -209,7 +209,7 @@ export async function DELETE(
   }
 
   try {
-    const existing = await prisma.trainingModule.findUnique({ where: { id } });
+    const existing = await db.trainingModule.findUnique({ where: { id } });
     if (!existing) {
       return NextResponse.json(
         { error: "Training module not found." },
@@ -217,7 +217,7 @@ export async function DELETE(
       );
     }
 
-    const totalModules = await prisma.trainingModule.count();
+    const totalModules = await db.trainingModule.count();
     if (totalModules <= 1) {
       return NextResponse.json(
         { error: "At least one training module must remain active." },
@@ -226,7 +226,7 @@ export async function DELETE(
     }
 
     const [linkedAssignments, doubtsCount] = await Promise.all([
-      prisma.assignment.findMany({
+      db.assignment.findMany({
         where: {
           OR: [
             { module_id: id },
@@ -238,7 +238,7 @@ export async function DELETE(
           _count: { select: { submissions: true } },
         },
       }),
-      prisma.mentorDoubt.count({
+      db.mentorDoubt.count({
         where: {
           module_name: { equals: existing.name, mode: "insensitive" },
         },
@@ -259,7 +259,7 @@ export async function DELETE(
       );
     }
 
-    await prisma.trainingModule.delete({ where: { id } });
+    await db.trainingModule.delete({ where: { id } });
 
     for (const p of ["/admin/training", "/student/dashboard"]) {
       try {

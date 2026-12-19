@@ -3,7 +3,7 @@ import { NO_STORE_CACHE_HEADERS } from "@/lib/app-version";
 import { getAdminSession } from "@/lib/auth";
 import { deleteAssignmentDocument } from "@/lib/cloudinary";
 import { parseIstInputToDate } from "@/lib/ist-time";
-import { prisma } from "@/lib/prisma";
+import { db } from "@/lib/db";
 import { notifyEligibleStudentsForAssignment } from "@/lib/student-notifications";
 import {
   attachDocumentsToAssignment,
@@ -40,7 +40,7 @@ export async function PATCH(
     await ensureDefaultTrainingModules();
 
     const body = await request.json().catch(() => ({}));
-    const existing = await prisma.assignment.findUnique({ where: { id } });
+    const existing = await db.assignment.findUnique({ where: { id } });
     if (!existing) {
       return NextResponse.json(
         { error: "Assignment not found." },
@@ -70,7 +70,7 @@ export async function PATCH(
       const rawCycleId = String(body.cycleId ?? "").trim();
       const nextCycleId = !rawCycleId || rawCycleId === "ALL" ? null : rawCycleId;
       if (nextCycleId) {
-        const cycleExists = await prisma.registrationCycle.findUnique({
+        const cycleExists = await db.registrationCycle.findUnique({
           where: { id: nextCycleId },
           select: { id: true },
         });
@@ -110,9 +110,9 @@ export async function PATCH(
       const moduleIdInput = body.moduleId ? String(body.moduleId).trim() : "";
       const moduleNameInput = String(body.moduleName ?? "").trim();
       const resolvedModule = moduleIdInput
-        ? await prisma.trainingModule.findUnique({ where: { id: moduleIdInput } })
+        ? await db.trainingModule.findUnique({ where: { id: moduleIdInput } })
         : moduleNameInput
-          ? await prisma.trainingModule.findFirst({
+          ? await db.trainingModule.findFirst({
               where: { name: { equals: moduleNameInput, mode: "insensitive" } },
             })
           : null;
@@ -177,7 +177,7 @@ export async function PATCH(
 
     const existingDeadlineMs = existing.deadline?.getTime() ?? null;
 
-    const updated = await prisma.$transaction(async (tx) => {
+    const updated = await db.$transaction(async (tx) => {
       await tx.assignment.update({
         where: { id },
         data: updateData,
@@ -281,7 +281,7 @@ export async function DELETE(
   }
 
   try {
-    const existing = await prisma.assignment.findUnique({
+    const existing = await db.assignment.findUnique({
       where: { id },
       select: {
         id: true,
@@ -309,7 +309,7 @@ export async function DELETE(
 
     if (submissionsCount > 0) {
       // Preserve student submission history and attachment references while hiding from active portals
-      await prisma.assignment.update({
+      await db.assignment.update({
         where: { id },
         data: {
           is_archived: true,
@@ -333,7 +333,7 @@ export async function DELETE(
     }
 
     // No student submissions exist: safely hard-delete assignment + attachments and remove Cloudinary assets
-    await prisma.assignment.delete({ where: { id } });
+    await db.assignment.delete({ where: { id } });
 
     for (const att of existing.attachments) {
       await deleteAssignmentDocument(att.storage_url, att.cloudinary_public_id);

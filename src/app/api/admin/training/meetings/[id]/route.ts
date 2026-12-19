@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { NO_STORE_CACHE_HEADERS } from "@/lib/app-version";
 import { getAdminSession } from "@/lib/auth";
-import { prisma } from "@/lib/prisma";
+import { db } from "@/lib/db";
 import { notifyEligibleStudentsForMeeting } from "@/lib/student-notifications";
 import {
   normalizeTime24Ist,
@@ -30,7 +30,7 @@ export async function PATCH(
 
   const { id } = await context.params;
   try {
-    const existing = await prisma.trainingMeeting.findUnique({
+    const existing = await db.trainingMeeting.findUnique({
       where: { id },
       include: {
         cycle: { select: { name: true } },
@@ -61,7 +61,7 @@ export async function PATCH(
         );
       }
 
-      const completed = await prisma.trainingMeeting.update({
+      const completed = await db.trainingMeeting.update({
         where: { id },
         data: {
           is_completed: true,
@@ -88,7 +88,7 @@ export async function PATCH(
         );
       }
 
-      const cancelled = await prisma.trainingMeeting.update({
+      const cancelled = await db.trainingMeeting.update({
         where: { id },
         data: {
           is_cancelled: true,
@@ -126,7 +126,7 @@ export async function PATCH(
       const rawCycleId = String(body.cycleId ?? "").trim();
       nextCycleId = !rawCycleId || rawCycleId === "ALL" ? null : rawCycleId;
       if (nextCycleId) {
-        const cycleExists = await prisma.registrationCycle.findUnique({
+        const cycleExists = await db.registrationCycle.findUnique({
           where: { id: nextCycleId },
           select: { id: true },
         });
@@ -148,7 +148,7 @@ export async function PATCH(
         nextModuleName =
           typeof body?.moduleName === "string" ? body.moduleName.trim() : "";
       } else {
-        const foundModule = await prisma.trainingModule.findUnique({
+        const foundModule = await db.trainingModule.findUnique({
           where: { id: rawModuleId },
           select: { id: true, name: true },
         });
@@ -250,7 +250,7 @@ export async function PATCH(
       typeof body?.isActive === "boolean" ? body.isActive : existing.is_active;
 
     if (nextIsActive) {
-      const overlapping = await prisma.trainingMeeting.findFirst({
+      const overlapping = await db.trainingMeeting.findFirst({
         where: {
           id: { not: id },
           is_active: true,
@@ -274,7 +274,7 @@ export async function PATCH(
       }
     }
 
-    const updated = await prisma.trainingMeeting.update({
+    const updated = await db.trainingMeeting.update({
       where: { id },
       data: {
         cycle_id: nextCycleId,
@@ -348,7 +348,7 @@ export async function DELETE(
 
   const { id } = await context.params;
   try {
-    await prisma.trainingMeeting.delete({ where: { id } });
+    await db.trainingMeeting.delete({ where: { id } });
     revalidateTrainingPaths();
     return NextResponse.json({ ok: true }, { headers: NO_STORE_CACHE_HEADERS });
   } catch (error) {

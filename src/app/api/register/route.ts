@@ -24,7 +24,7 @@ import {
   PENDING_VERIFICATION_STATUSES,
   SUCCESS_PAYMENT_STATUSES,
 } from "@/lib/payment-status";
-import { prisma } from "@/lib/prisma";
+import { db, UniqueConstraintError } from "@/lib/db";
 import {
   buildPublicRegistrationStatus,
   countOccupiedSeatsInCycle,
@@ -35,7 +35,7 @@ import {
 } from "@/lib/registration-cycles";
 import {
   findStudentDuplicates,
-  mapPrismaUniqueError,
+  mapUniqueError,
   normalizeUniqueStudentValues,
 } from "@/lib/student-uniqueness";
 import {
@@ -57,7 +57,6 @@ import {
   validateScreenshotMeta,
   validateUpiUtr,
 } from "@/lib/validation";
-import { Prisma } from "@prisma/client";
 
 class RegistrationClosedError extends Error {
   constructor(message: string) {
@@ -245,7 +244,7 @@ export async function POST(request: NextRequest) {
 
     // Prevent duplicate UPI Transaction ID / UTR
     if (normalizedUtr) {
-      const existingUtr = await prisma.payment.findFirst({
+      const existingUtr = await db.payment.findFirst({
         where: { upi_utr: normalizedUtr },
         select: { id: true },
       });
@@ -301,7 +300,7 @@ export async function POST(request: NextRequest) {
     // Check uniqueness strictly against permanent Student records (never block on failed/cancelled checkouts)
     const matchedStudents =
       orClauses.length > 0
-        ? await prisma.student.findMany({
+        ? await db.student.findMany({
             where: { OR: orClauses },
             include: {
               payments: {
@@ -362,7 +361,7 @@ export async function POST(request: NextRequest) {
 
     const existingDraft =
       paymentChannel === "CASHFREE" && checkoutSession?.checkoutId
-        ? await prisma.pendingRegistrationCheckout.findFirst({
+        ? await db.pendingRegistrationCheckout.findFirst({
             where: {
               id: checkoutSession.checkoutId,
               materialized_student_id: null,
@@ -644,17 +643,8 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    if (
-      error instanceof Prisma.PrismaClientKnownRequestError &&
-      error.code === "P2002"
-    ) {
-      const target = error.meta?.target;
-      const targets = Array.isArray(target)
-        ? target.map(String)
-        : typeof target === "string"
-          ? [target]
-          : [];
-      if (targets.some((t) => t.includes("upi_utr"))) {
+    if (error instanceof UniqueConstraintError) {
+      if (error.fields.includes("upi_utr")) {
         return NextResponse.json(
           {
             error: DUPLICATE_UTR_ERROR,
@@ -665,7 +655,7 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    const uniqueErrors = mapPrismaUniqueError(error);
+    const uniqueErrors = mapUniqueError(error);
     if (uniqueErrors) {
       const firstError = Object.values(uniqueErrors)[0]!;
       return NextResponse.json(

@@ -1,8 +1,7 @@
-import { Prisma } from "@prisma/client";
+import { db } from "@/lib/db";
 import { NextRequest, NextResponse } from "next/server";
 import { NO_STORE_CACHE_HEADERS } from "@/lib/app-version";
 import { getAdminSession } from "@/lib/auth";
-import { prisma } from "@/lib/prisma";
 import {
   notifyStudentDoubtReply,
   notifyStudentDoubtResolved,
@@ -45,7 +44,7 @@ export async function PATCH(
           ? "PENDING"
           : null;
 
-    const existing = await prisma.mentorDoubt.findUnique({ where: { id } });
+    const existing = await db.mentorDoubt.findUnique({ where: { id } });
     if (!existing) {
       return NextResponse.json(
         { error: "Doubt not found." },
@@ -61,15 +60,8 @@ export async function PATCH(
     }
 
     const now = new Date();
-    const hasResolvedByField = Boolean(
-      (
-        Prisma as unknown as {
-          MentorDoubtScalarFieldEnum?: Record<string, string>;
-        }
-      ).MentorDoubtScalarFieldEnum?.resolved_by
-    );
 
-    const { updated, createdReplyId, resolvedByValue } = await prisma.$transaction(
+    const { updated, createdReplyId, resolvedByValue } = await db.$transaction(
       async (tx) => {
         let replyId: string | null = null;
         if (replyMessage) {
@@ -102,16 +94,11 @@ export async function PATCH(
 
         const savedDoubt = await tx.mentorDoubt.update({
           where: { id },
-          data: hasResolvedByField
-            ? {
-                status: nextStatus,
-                resolved_at: nextResolvedAt,
-                resolved_by: nextResolvedBy,
-              }
-            : {
-                status: nextStatus,
-                resolved_at: nextResolvedAt,
-              },
+          data: {
+            status: nextStatus,
+            resolved_at: nextResolvedAt,
+            resolved_by: nextResolvedBy,
+          },
           include: {
             student: {
               select: {

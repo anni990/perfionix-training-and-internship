@@ -3,7 +3,7 @@ import { getAdminSession } from "@/lib/auth";
 import { approvePaymentAndAllocateSeatTx } from "@/lib/payment-approval";
 import { buildPaymentVerificationNotificationEvent } from "@/lib/notification-templates";
 import { isConfirmedPaymentStatus } from "@/lib/payment-status";
-import { prisma } from "@/lib/prisma";
+import { db } from "@/lib/db";
 import { reconcileCycleStateTx, runCycleTransaction } from "@/lib/registration-cycles";
 
 export async function PATCH(
@@ -47,7 +47,7 @@ export async function PATCH(
       );
     }
 
-    const existing = await prisma.payment.findUnique({
+    const existing = await db.payment.findUnique({
       where: { id },
       include: { student: true },
     });

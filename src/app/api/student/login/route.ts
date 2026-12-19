@@ -1,6 +1,6 @@
 import bcrypt from "bcryptjs";
 import { NextRequest, NextResponse } from "next/server";
-import { prisma } from "@/lib/prisma";
+import { db } from "@/lib/db";
 import { checkRateLimit, extractClientIp, resetRateLimit } from "@/lib/rate-limit";
 import {
   buildStudentCookieOptions,
@@ -39,7 +39,7 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const student = await prisma.student.findFirst({
+    const student = await db.student.findFirst({
       where: {
         OR: [
           { email: identifierLower },

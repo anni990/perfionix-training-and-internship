@@ -4,20 +4,16 @@
   "private": true,
   "scripts": {
     "dev": "next dev",
-    "build": "prisma generate && next build --webpack",
+    "build": "next build --webpack",
     "start": "next start",
     "lint": "next lint",
     "typecheck": "tsc --noEmit",
-    "db:generate": "prisma generate",
-    "db:push": "prisma db push",
-    "db:migrate": "prisma migrate dev",
-    "db:migrate:deploy": "prisma migrate deploy",
-    "db:check-duplicates": "tsx prisma/check-duplicates.ts",
-    "seed-admin": "tsx prisma/seed.ts"
+    "db:check": "tsx scripts/check-db.ts",
+    "db:check-duplicates": "tsx scripts/check-duplicates.ts",
+    "seed-admin": "tsx scripts/seed-admin.ts"
   },
   "dependencies": {
     "@cashfreepayments/cashfree-js": "^1.0.7",
-    "@prisma/client": "^6.16.2",
     "@react-three/drei": "^10.7.9",
     "@react-three/fiber": "^9.8.2",
     "bcryptjs": "^3.0.2",
@@ -38,10 +34,11 @@
     "@tailwindcss/postcss": "^4.1.14",
     "@types/bcryptjs": "^2.4.6",
     "@types/node": "^24.6.2",
+    "@types/pg": "^8.23.1",
     "@types/react": "^19.2.2",
     "@types/react-dom": "^19.2.2",
     "@types/three": "^0.180.0",
-    "prisma": "^6.16.2",
+    "pg": "^8.23.1",
     "tailwindcss": "^4.1.14",
     "tsx": "^4.20.6",
     "typescript": "^5.9.3"

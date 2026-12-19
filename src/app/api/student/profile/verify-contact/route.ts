@@ -2,7 +2,7 @@ import crypto from "node:crypto";
 import bcrypt from "bcryptjs";
 import { NextRequest, NextResponse } from "next/server";
 import { NO_STORE_CACHE_HEADERS } from "@/lib/app-version";
-import { prisma } from "@/lib/prisma";
+import { db } from "@/lib/db";
 import { checkRateLimit, extractClientIp } from "@/lib/rate-limit";
 import {
   getStudentAuthContext,
@@ -142,7 +142,7 @@ export async function POST(request: NextRequest) {
       const expiresAt = new Date(Date.now() + 10 * 60 * 1000);
 
       // Expire earlier unverified attempts for this target type cleanly
-      await prisma.studentContactVerification.deleteMany({
+      await db.studentContactVerification.deleteMany({
         where: {
           student_id: ctx.student.id,
           target_type: targetType,
@@ -150,7 +150,7 @@ export async function POST(request: NextRequest) {
         },
       });
 
-      const record = await prisma.studentContactVerification.create({
+      const record = await db.studentContactVerification.create({
         data: {
           student_id: ctx.student.id,
           target_type: targetType,
@@ -183,7 +183,7 @@ export async function POST(request: NextRequest) {
         );
       }
 
-      const challenge = await prisma.studentContactVerification.findUnique({
+      const challenge = await db.studentContactVerification.findUnique({
         where: { id: verificationId },
       });
 
@@ -217,7 +217,7 @@ export async function POST(request: NextRequest) {
 
       const matches = hashVerificationCode(code) === challenge.code_hash;
       if (!matches) {
-        await prisma.studentContactVerification.update({
+        await db.studentContactVerification.update({
           where: { id: challenge.id },
           data: { attempts: { increment: 1 } },
         });
@@ -227,7 +227,7 @@ export async function POST(request: NextRequest) {
         );
       }
 
-      await prisma.studentContactVerification.update({
+      await db.studentContactVerification.update({
         where: { id: challenge.id },
         data: { verified_at: new Date() },
       });

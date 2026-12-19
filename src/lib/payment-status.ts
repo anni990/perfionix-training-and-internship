@@ -1,4 +1,4 @@
-import type { PaymentChannel, PaymentStatus } from "@prisma/client";
+import type { PaymentChannel, PaymentStatus } from "@/lib/db";
 
 export const SUCCESS_PAYMENT_STATUSES: PaymentStatus[] = [
   "Success",

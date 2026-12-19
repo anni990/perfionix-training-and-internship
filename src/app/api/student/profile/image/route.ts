@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { NO_STORE_CACHE_HEADERS } from "@/lib/app-version";
 import { deleteProfileImage, storeProfileImage } from "@/lib/cloudinary";
-import { prisma } from "@/lib/prisma";
+import { db } from "@/lib/db";
 import {
   getStudentAuthContext,
   sanitizeStudentRecord,
@@ -55,7 +55,7 @@ export async function POST(request: NextRequest) {
     const stored = await storeProfileImage(buffer, signatureMime, ctx.student.id);
     const now = new Date();
 
-    const updated = await prisma.student.update({
+    const updated = await db.student.update({
       where: { id: ctx.student.id },
       data: {
         profile_image_url: stored.url,
@@ -98,7 +98,7 @@ export async function DELETE() {
     const oldPublicId = ctx.student.profile_image_public_id;
     const oldUrl = ctx.student.profile_image_url;
 
-    const updated = await prisma.student.update({
+    const updated = await db.student.update({
       where: { id: ctx.student.id },
       data: {
         profile_image_url: null,

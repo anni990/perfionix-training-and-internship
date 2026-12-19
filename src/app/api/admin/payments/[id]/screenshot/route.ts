@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getAdminSession } from "@/lib/auth";
 import { fetchPaymentScreenshotBuffer } from "@/lib/cloudinary";
-import { prisma } from "@/lib/prisma";
+import { db } from "@/lib/db";
 
 export async function GET(
   request: NextRequest,
@@ -18,7 +18,7 @@ export async function GET(
   }
 
   try {
-    const payment = await prisma.payment.findUnique({
+    const payment = await db.payment.findUnique({
       where: { id },
       include: {
         student: {

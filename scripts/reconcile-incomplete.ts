@@ -2,7 +2,7 @@ import dotenv from "dotenv";
 dotenv.config({ path: ".env.local" });
 dotenv.config({ path: ".env" });
 
-import { prisma } from "../src/lib/prisma";
+import { db } from "../src/lib/db";
 import { isCashfreePaymentEnabled } from "../src/lib/cashfree";
 import { verifyOrderWithCashfree } from "../src/lib/payment-reconcile";
 import { cleanupExpiredCheckouts } from "../src/lib/checkout-cleanup";
@@ -29,7 +29,7 @@ async function main() {
       : "Running incomplete-registration reconciliation (audit / dry-run mode)..."
   );
 
-  const candidates = await prisma.student.findMany({
+  const candidates = await db.student.findMany({
     where: {
       registration_status: { not: "Confirmed" },
     },
@@ -113,7 +113,7 @@ async function main() {
     if (recoveredSuccess) continue;
 
     // Re-read after Cashfree reconciliation
-    const fresh = await prisma.student.findUnique({
+    const fresh = await db.student.findUnique({
       where: { id: student.id },
       include: { payments: true },
     });
@@ -162,8 +162,8 @@ async function main() {
 
       const [otherStudent, otherDraft] = item.resume_url
         ? await Promise.all([
-            prisma.student.count({ where: { resume_url: item.resume_url } }),
-            prisma.pendingRegistrationCheckout.count({
+            db.student.count({ where: { resume_url: item.resume_url } }),
+            db.pendingRegistrationCheckout.count({
               where: { resume_url: item.resume_url },
             }),
           ])
@@ -180,7 +180,7 @@ async function main() {
       await getPublicRegistrationStatus().catch(() => {});
     }
 
-    const stalePendingPayments = await prisma.payment.findMany({
+    const stalePendingPayments = await db.payment.findMany({
       where: {
         payment_channel: "CASHFREE",
         status: { in: ["Pending", "PENDING"] },
@@ -205,5 +205,5 @@ main()
     process.exit(1);
   })
   .finally(async () => {
-    await prisma.$disconnect();
+    await db.$disconnect();
   });

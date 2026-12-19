@@ -1,6 +1,6 @@
 import bcrypt from "bcryptjs";
 import { NextRequest, NextResponse } from "next/server";
-import { prisma } from "@/lib/prisma";
+import { db } from "@/lib/db";
 import { checkRateLimit, extractClientIp } from "@/lib/rate-limit";
 import {
   buildStudentCookieOptions,
@@ -58,7 +58,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: confirmError }, { status: 400 });
     }
 
-    const student = await prisma.student.findUnique({
+    const student = await db.student.findUnique({
       where: { email },
       include: {
         cycle: true,
@@ -102,7 +102,7 @@ export async function POST(request: NextRequest) {
 
     const passwordHash = await bcrypt.hash(password, 12);
 
-    const updatedStudent = await prisma.student.update({
+    const updatedStudent = await db.student.update({
       where: { id: student.id },
       data: { password_hash: passwordHash },
       include: {

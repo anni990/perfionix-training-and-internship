@@ -1,7 +1,6 @@
 import { revalidatePath } from "next/cache";
-import type { ActivePaymentGateway, PaymentGatewaySettings } from "@prisma/client";
+import { db, type ActivePaymentGateway, type PaymentGatewaySettings } from "@/lib/db";
 import { getServerAppVersion } from "@/lib/app-version";
-import { prisma } from "@/lib/prisma";
 import { reconcileCycleStateTx, runCycleTransaction } from "@/lib/registration-cycles";
 
 export const PAYMENT_GATEWAY_SETTINGS_ID = "default";
@@ -30,14 +29,14 @@ export interface TasksComingSoonConfig {
 }
 
 async function ensureDefaultGatewaySettings(): Promise<PaymentGatewaySettings> {
-  const existing = await prisma.paymentGatewaySettings.findUnique({
+  const existing = await db.paymentGatewaySettings.findUnique({
     where: { id: PAYMENT_GATEWAY_SETTINGS_ID },
   });
   if (existing) {
     return existing;
   }
 
-  return prisma.paymentGatewaySettings.upsert({
+  return db.paymentGatewaySettings.upsert({
     where: { id: PAYMENT_GATEWAY_SETTINGS_ID },
     update: {},
     create: {

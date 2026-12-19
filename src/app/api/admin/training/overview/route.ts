@@ -1,8 +1,7 @@
-import { Prisma } from "@prisma/client";
+import { db } from "@/lib/db";
 import { NextRequest, NextResponse } from "next/server";
 import { NO_STORE_CACHE_HEADERS } from "@/lib/app-version";
 import { getAdminSession } from "@/lib/auth";
-import { prisma } from "@/lib/prisma";
 import {
   listDynamicTrainingModules,
   serializeAdminAssignment,
@@ -26,24 +25,10 @@ export async function GET(request: NextRequest) {
   try {
     const cycleIdParam = request.nextUrl.searchParams.get("cycleId")?.trim() || null;
 
-    const hasStudentRegistrationIdField = Boolean(
-      (
-        Prisma as unknown as {
-          StudentScalarFieldEnum?: Record<string, string>;
-        }
-      ).StudentScalarFieldEnum?.registration_id
-    );
-    const hasResolvedByField = Boolean(
-      (
-        Prisma as unknown as {
-          MentorDoubtScalarFieldEnum?: Record<string, string>;
-        }
-      ).MentorDoubtScalarFieldEnum?.resolved_by
-    );
 
     const [cycles, modules, assignments, submissions, doubts, meetings] =
       await Promise.all([
-        prisma.registrationCycle.findMany({
+        db.registrationCycle.findMany({
           orderBy: { cycle_number: "desc" },
           select: {
             id: true,
@@ -54,7 +39,7 @@ export async function GET(request: NextRequest) {
           },
         }),
         listDynamicTrainingModules(),
-        prisma.assignment.findMany({
+        db.assignment.findMany({
           where: {
             is_archived: false,
             ...(cycleIdParam ? { cycle_id: cycleIdParam } : {}),
@@ -68,7 +53,7 @@ export async function GET(request: NextRequest) {
           },
           orderBy: [{ published_at: "asc" }, { id: "asc" }],
         }),
-      prisma.assignmentSubmission.findMany({
+      db.assignmentSubmission.findMany({
         where: cycleIdParam
           ? { assignment: { cycle_id: cycleIdParam } }
           : undefined,
@@ -86,7 +71,7 @@ export async function GET(request: NextRequest) {
           student: {
             select: {
               id: true,
-              ...(hasStudentRegistrationIdField ? { registration_id: true } : {}),
+              registration_id: true,
               student_name: true,
               email: true,
               cycle_id: true,
@@ -95,13 +80,13 @@ export async function GET(request: NextRequest) {
         },
         orderBy: [{ status: "asc" }, { submitted_at: "desc" }],
       }),
-      prisma.mentorDoubt.findMany({
+      db.mentorDoubt.findMany({
         where: cycleIdParam ? { cycle_id: cycleIdParam } : undefined,
         include: {
           student: {
             select: {
               id: true,
-              ...(hasStudentRegistrationIdField ? { registration_id: true } : {}),
+              registration_id: true,
               student_name: true,
               email: true,
               cycle_id: true,
@@ -114,7 +99,7 @@ export async function GET(request: NextRequest) {
         },
         orderBy: [{ created_at: "asc" }, { id: "asc" }],
       }),
-      prisma.trainingMeeting.findMany({
+      db.trainingMeeting.findMany({
         where: cycleIdParam ? { cycle_id: cycleIdParam } : undefined,
         include: {
           cycle: { select: { id: true, name: true, cycle_number: true } },

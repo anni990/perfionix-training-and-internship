@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import type { Prisma } from "@prisma/client";
+import { db, type PaymentWhere } from "@/lib/db";
 import { getAdminSession } from "@/lib/auth";
 import { isCashfreeGatewayActive } from "@/lib/payment-gateway";
 import { getPublicRegistrationStatus } from "@/lib/registration-cycles";
@@ -12,15 +12,14 @@ import {
   SUCCESS_PAYMENT_STATUSES,
   VERIFIED_PAYMENT_STATUSES,
 } from "@/lib/payment-status";
-import { prisma } from "@/lib/prisma";
 
 function buildPaymentWhere(
   filter: string | undefined,
   channel: string | undefined,
   status: string | undefined,
-  searchWhere: Prisma.PaymentWhereInput
-): Prisma.PaymentWhereInput {
-  const where: Prisma.PaymentWhereInput = { ...searchWhere };
+  searchWhere: PaymentWhere
+): PaymentWhere {
+  const where: PaymentWhere = { ...searchWhere };
 
   if (filter === "manual_qr" || channel === "MANUAL_QR") {
     where.payment_channel = "MANUAL_QR";
@@ -67,7 +66,7 @@ export async function GET(request: NextRequest) {
     const status = params.get("status")?.trim();
     const search = params.get("search")?.trim();
 
-    const searchWhere: Prisma.PaymentWhereInput = search
+    const searchWhere: PaymentWhere = search
       ? {
           OR: [
             { cashfree_order_id: { contains: search, mode: "insensitive" } },
@@ -105,8 +104,8 @@ export async function GET(request: NextRequest) {
       globalPendingCount,
       globalFailedCount,
     ] = await Promise.all([
-      prisma.payment.count({ where }),
-      prisma.payment.findMany({
+      db.payment.count({ where }),
+      db.payment.findMany({
         where,
         include: {
           student: {
@@ -138,43 +137,43 @@ export async function GET(request: NextRequest) {
         skip: (page - 1) * limit,
         take: limit,
       }),
-      prisma.payment.count({ where: searchWhere }),
-      prisma.payment.count({
+      db.payment.count({ where: searchWhere }),
+      db.payment.count({
         where: { ...searchWhere, payment_channel: "MANUAL_QR" },
       }),
-      prisma.payment.count({
+      db.payment.count({
         where: { ...searchWhere, payment_channel: "CASHFREE" },
       }),
-      prisma.payment.count({
+      db.payment.count({
         where: {
           ...searchWhere,
           verification_status: "PENDING",
           status: { notIn: FAILED_PAYMENT_STATUSES },
         },
       }),
-      prisma.payment.count({
+      db.payment.count({
         where: { ...searchWhere, verification_status: "APPROVED" },
       }),
-      prisma.payment.count({
+      db.payment.count({
         where: { ...searchWhere, verification_status: "REJECTED" },
       }),
-      prisma.payment.count({
+      db.payment.count({
         where: { ...searchWhere, status: { in: FAILED_PAYMENT_STATUSES } },
       }),
-      prisma.payment.aggregate({
+      db.payment.aggregate({
         where: { verification_status: "APPROVED", is_test_payment: false },
         _sum: { amount: true },
       }),
-      prisma.payment.count({
+      db.payment.count({
         where: { verification_status: "APPROVED" },
       }),
-      prisma.payment.count({
+      db.payment.count({
         where: {
           verification_status: "PENDING",
           status: { notIn: FAILED_PAYMENT_STATUSES },
         },
       }),
-      prisma.payment.count({
+      db.payment.count({
         where: {
           OR: [
             { verification_status: "REJECTED" },

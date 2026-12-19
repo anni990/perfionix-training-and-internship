@@ -1,7 +1,7 @@
 import { fetchCashfreeOrder } from "@/lib/cashfree";
 import { deleteResume } from "@/lib/cloudinary";
 import { verifyOrderWithCashfree } from "@/lib/payment-reconcile";
-import { prisma } from "@/lib/prisma";
+import { db } from "@/lib/db";
 
 /**
  * Checks unmaterialized Cashfree checkout orders matching a contact before starting
@@ -23,7 +23,7 @@ export async function recoverPaidCheckoutForContact(input: {
 
   if (orConditions.length === 0) return null;
 
-  const recentDrafts = await prisma.pendingRegistrationCheckout.findMany({
+  const recentDrafts = await db.pendingRegistrationCheckout.findMany({
     where: {
       materialized_student_id: null,
       OR: orConditions,
@@ -63,7 +63,7 @@ export async function recoverPaidCheckoutForContact(input: {
  */
 export async function cleanupExpiredCheckouts(limit = 5): Promise<number> {
   const now = new Date();
-  const expiredDrafts = await prisma.pendingRegistrationCheckout.findMany({
+  const expiredDrafts = await db.pendingRegistrationCheckout.findMany({
     where: {
       materialized_student_id: null,
       expires_at: { lte: now },
@@ -104,15 +104,15 @@ export async function cleanupExpiredCheckouts(limit = 5): Promise<number> {
 
     if (recovered) continue;
 
-    await prisma.pendingRegistrationCheckout
+    await db.pendingRegistrationCheckout
       .delete({ where: { id: draft.id } })
       .catch(() => {});
 
-    const resumeInUseByStudent = await prisma.student.findFirst({
+    const resumeInUseByStudent = await db.student.findFirst({
       where: { resume_url: draft.resume_url },
       select: { id: true },
     });
-    const resumeInUseByDraft = await prisma.pendingRegistrationCheckout.findFirst({
+    const resumeInUseByDraft = await db.pendingRegistrationCheckout.findFirst({
       where: { resume_url: draft.resume_url },
       select: { id: true },
     });

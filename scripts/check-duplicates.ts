@@ -1,12 +1,10 @@
 import "dotenv/config";
-import { PrismaClient } from "@prisma/client";
+import { db } from "../src/lib/db";
 import {
   normalizeEmail,
   normalizeMobile,
   normalizeOptionalPlatformUrl,
 } from "../src/lib/validation";
-
-const prisma = new PrismaClient();
 
 interface ConflictGroup {
   field: "mobile" | "email" | "linkedin_url" | "github_url";
@@ -17,7 +15,7 @@ interface ConflictGroup {
 async function main() {
   const shouldNormalize = process.argv.includes("--normalize");
 
-  const students = await prisma.student.findMany({
+  const students = await db.student.findMany({
     select: {
       id: true,
       student_name: true,
@@ -104,7 +102,7 @@ async function main() {
         linkedin_url !== s.linkedin_url ||
         github_url !== s.github_url
       ) {
-        await prisma.student.update({
+        await db.student.update({
           where: { id: s.id },
           data: { mobile, email, linkedin_url, github_url },
         });
@@ -121,5 +119,5 @@ main()
     process.exit(1);
   })
   .finally(async () => {
-    await prisma.$disconnect();
+    await db.$disconnect();
   });

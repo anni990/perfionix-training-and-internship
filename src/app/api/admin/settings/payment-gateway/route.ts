@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import type { ActivePaymentGateway } from "@prisma/client";
+import type { ActivePaymentGateway } from "@/lib/db";
 import { NO_STORE_CACHE_HEADERS } from "@/lib/app-version";
 import { getAdminSession } from "@/lib/auth";
 import {

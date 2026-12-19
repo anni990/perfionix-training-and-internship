@@ -5,7 +5,7 @@ import {
   ALL_PENDING_STATUSES,
   SUCCESS_PAYMENT_STATUSES,
 } from "@/lib/payment-status";
-import { prisma } from "@/lib/prisma";
+import { db } from "@/lib/db";
 
 export async function GET() {
   const session = await getAdminSession();
@@ -27,18 +27,18 @@ export async function GET() {
       todayRegistrations,
       recentRows,
     ] = await Promise.all([
-      prisma.student.count(),
-      prisma.payment.aggregate({
+      db.student.count(),
+      db.payment.aggregate({
         where: { status: { in: SUCCESS_PAYMENT_STATUSES } },
         _sum: { amount: true },
         _count: { _all: true },
       }),
-      prisma.payment.count({ where: { status: { in: ALL_PENDING_STATUSES } } }),
-      prisma.payment.count({
+      db.payment.count({ where: { status: { in: ALL_PENDING_STATUSES } } }),
+      db.payment.count({
         where: { status: { in: ALL_FAILED_OR_REJECTED_STATUSES } },
       }),
-      prisma.student.count({ where: { created_at: { gte: last24h } } }),
-      prisma.student.findMany({
+      db.student.count({ where: { created_at: { gte: last24h } } }),
+      db.student.findMany({
         where: { created_at: { gte: last14Days } },
         select: { created_at: true },
         orderBy: { created_at: "asc" },

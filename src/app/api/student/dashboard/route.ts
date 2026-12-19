@@ -1,8 +1,7 @@
-import { Prisma } from "@prisma/client";
+import { db } from "@/lib/db";
 import { NextResponse } from "next/server";
 import { NO_STORE_CACHE_HEADERS } from "@/lib/app-version";
 import { isTasksComingSoonMode } from "@/lib/payment-gateway";
-import { prisma } from "@/lib/prisma";
 import {
   getStudentAuthContext,
   sanitizeStudentRecord,
@@ -44,7 +43,7 @@ export async function GET() {
     const tasksComingSoonMode = await isTasksComingSoonMode();
 
     const legacyFallbackCycle = !ctx.student.cycle_id
-      ? await prisma.registrationCycle.findFirst({
+      ? await db.registrationCycle.findFirst({
           where: { cycle_number: 1 },
           select: { id: true },
         })
@@ -60,7 +59,7 @@ export async function GET() {
         listDynamicTrainingModules(),
         tasksComingSoonMode
           ? Promise.resolve([])
-          : prisma.assignment.findMany({
+          : db.assignment.findMany({
               where: {
                 is_published: true,
                 is_archived: false,
@@ -75,7 +74,7 @@ export async function GET() {
             }),
         tasksComingSoonMode
           ? Promise.resolve([])
-          : prisma.assignmentSubmission.findMany({
+          : db.assignmentSubmission.findMany({
               where: { student_id: ctx.student.id },
               include: {
                 assignment: {
@@ -96,7 +95,7 @@ export async function GET() {
             }),
         tasksComingSoonMode
           ? Promise.resolve([])
-          : prisma.mentorDoubt.findMany({
+          : db.mentorDoubt.findMany({
               where: { student_id: ctx.student.id },
               include: {
                 assignment: {
@@ -108,7 +107,7 @@ export async function GET() {
               },
               orderBy: { created_at: "desc" },
             }),
-      prisma.trainingMeeting.findMany({
+      db.trainingMeeting.findMany({
         where: {
           is_active: true,
           is_cancelled: false,

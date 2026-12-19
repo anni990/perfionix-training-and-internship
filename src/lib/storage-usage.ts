@@ -1,5 +1,5 @@
 import { v2 as cloudinary } from "cloudinary";
-import { prisma } from "@/lib/prisma";
+import { db } from "@/lib/db";
 
 export type UsageSeverity = "normal" | "moderate" | "high" | "critical" | "unknown";
 
@@ -124,7 +124,7 @@ async function fetchMongoUsage(): Promise<MongoUsageMetrics> {
   const fetchedAt = new Date().toISOString();
 
   try {
-    const stats = (await prisma.$runCommandRaw({ dbStats: 1 })) as {
+    const stats = (await db.$command({ dbStats: 1 })) as {
       db?: string;
       collections?: number;
       objects?: number;

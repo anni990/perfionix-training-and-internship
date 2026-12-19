@@ -3,7 +3,7 @@ import {
   PENDING_VERIFICATION_STATUSES,
   SUCCESS_PAYMENT_STATUSES,
 } from "@/lib/payment-status";
-import { prisma } from "@/lib/prisma";
+import { db } from "@/lib/db";
 import {
   findStudentDuplicates,
   normalizeUniqueStudentValues,
@@ -23,7 +23,7 @@ export async function POST(request: NextRequest) {
       typeof body?.upi_utr === "string" ? normalizeUpiUtr(body.upi_utr) : null;
 
     if (utr) {
-      const existingUtr = await prisma.payment.findFirst({
+      const existingUtr = await db.payment.findFirst({
         where: { upi_utr: utr },
         select: { id: true },
       });
@@ -54,7 +54,7 @@ export async function POST(request: NextRequest) {
         ...(values.github_url ? [{ github_url: values.github_url }] : []),
       ];
 
-      const matches = await prisma.student.findMany({
+      const matches = await db.student.findMany({
         where: { OR: orClauses },
         include: {
           payments: {

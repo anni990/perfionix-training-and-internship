@@ -13,7 +13,7 @@ import {
   isConfirmedPaymentStatus,
   SUCCESS_PAYMENT_STATUSES,
 } from "@/lib/payment-status";
-import { prisma } from "@/lib/prisma";
+import { db } from "@/lib/db";
 import {
   reconcileCycleStateTx,
   runCycleTransaction,
@@ -610,7 +610,7 @@ function pickLatestAttempt(
 }
 
 export async function verifyOrderWithCashfree(orderId: string) {
-  const existingPermanent = await prisma.payment.findFirst({
+  const existingPermanent = await db.payment.findFirst({
     where: { cashfree_order_id: orderId },
     include: { student: true },
   });
@@ -628,7 +628,7 @@ export async function verifyOrderWithCashfree(orderId: string) {
   }
 
   if (!existingPermanent) {
-    const pendingOrder = await prisma.pendingCashfreeOrder.findUnique({
+    const pendingOrder = await db.pendingCashfreeOrder.findUnique({
       where: { cashfree_order_id: orderId },
       include: { checkout: true },
     });

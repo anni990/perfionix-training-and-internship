@@ -1,8 +1,7 @@
-import { Prisma } from "@prisma/client";
+import { db, UniqueConstraintError } from "@/lib/db";
 import { NextRequest, NextResponse } from "next/server";
 import { NO_STORE_CACHE_HEADERS } from "@/lib/app-version";
 import { getAdminSession } from "@/lib/auth";
-import { prisma } from "@/lib/prisma";
 import { notifyEligibleStudentsForMeeting } from "@/lib/student-notifications";
 import {
   normalizeTime24Ist,
@@ -51,7 +50,7 @@ export async function POST(request: NextRequest) {
     clientRequestId = rawClientRequestId ? rawClientRequestId.slice(0, 128) : null;
 
     if (clientRequestId) {
-      const existingByRequest = await prisma.trainingMeeting.findFirst({
+      const existingByRequest = await db.trainingMeeting.findFirst({
         where: { client_request_id: clientRequestId },
         include: {
           cycle: { select: { name: true } },
@@ -67,7 +66,7 @@ export async function POST(request: NextRequest) {
     }
 
     if (cycleId) {
-      const cycleExists = await prisma.registrationCycle.findUnique({
+      const cycleExists = await db.registrationCycle.findUnique({
         where: { id: cycleId },
         select: { id: true },
       });
@@ -82,7 +81,7 @@ export async function POST(request: NextRequest) {
     let resolvedModuleId: string | null = null;
     let resolvedModuleName = rawModuleName;
     if (moduleId) {
-      const foundModule = await prisma.trainingModule.findUnique({
+      const foundModule = await db.trainingModule.findUnique({
         where: { id: moduleId },
         select: { id: true, name: true },
       });
@@ -144,7 +143,7 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const overlapping = await prisma.trainingMeeting.findFirst({
+    const overlapping = await db.trainingMeeting.findFirst({
       where: {
         is_active: true,
         is_cancelled: false,
@@ -166,7 +165,7 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const meeting = await prisma.trainingMeeting.create({
+    const meeting = await db.trainingMeeting.create({
       data: {
         cycle_id: cycleId,
         module_id: resolvedModuleId,
@@ -207,10 +206,9 @@ export async function POST(request: NextRequest) {
   } catch (error) {
     if (
       clientRequestId &&
-      error instanceof Prisma.PrismaClientKnownRequestError &&
-      error.code === "P2002"
+      error instanceof UniqueConstraintError
     ) {
-      const existing = await prisma.trainingMeeting.findFirst({
+      const existing = await db.trainingMeeting.findFirst({
         where: { client_request_id: clientRequestId },
         include: {
           cycle: { select: { name: true } },

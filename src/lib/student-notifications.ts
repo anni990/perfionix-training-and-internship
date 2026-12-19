@@ -1,10 +1,9 @@
 import crypto from "node:crypto";
-import { Prisma, type StudentNotificationType } from "@prisma/client";
+import { db, type StudentNotificationType } from "@/lib/db";
 import {
   formatIsoToIst12HourTime,
   formatIsoToIstDdMmYyyy,
 } from "@/lib/ist-time";
-import { prisma } from "@/lib/prisma";
 import {
   formatIstDateDdMmYyyy,
   formatTimeDisplayIst,
@@ -31,21 +30,21 @@ export async function getEligibleStudentIdsForAssignment(
   };
 
   if (!cycleId) {
-    const allEligible = await prisma.student.findMany({
+    const allEligible = await db.student.findMany({
       where: approvedClause,
       select: { id: true },
     });
     return allEligible.map((s) => s.id);
   }
 
-  const targetCycle = await prisma.registrationCycle.findUnique({
+  const targetCycle = await db.registrationCycle.findUnique({
     where: { id: cycleId },
     select: { id: true, cycle_number: true },
   });
 
   const isLegacyDefaultCycle = targetCycle?.cycle_number === 1;
 
-  const eligible = await prisma.student.findMany({
+  const eligible = await db.student.findMany({
     where: {
       AND: [
         approvedClause,
@@ -118,7 +117,7 @@ export async function notifyEligibleStudentsForAssignment(params: {
   await Promise.all(
     studentIds.map((studentId) => {
       const idempotencyKey = `${type}:${assignment.id}:${eventKey}:${studentId}`;
-      return prisma.studentNotification.upsert({
+      return db.studentNotification.upsert({
         where: { idempotency_key: idempotencyKey },
         update: {},
         create: {
@@ -142,7 +141,7 @@ export async function notifyPublishedAssignmentResourcesUpdated(
 ): Promise<number> {
   if (!assignmentId) return 0;
 
-  const assignment = await prisma.assignment.findUnique({
+  const assignment = await db.assignment.findUnique({
     where: { id: assignmentId },
     select: {
       id: true,
@@ -175,7 +174,7 @@ export async function notifyStudentSubmissionSuccess(params: {
   const { studentId, assignmentId, assignmentTitle, submissionKey } = params;
 
   const idempotencyKey = `SUB:${assignmentId}:${studentId}:${submissionKey}`;
-  await prisma.studentNotification.upsert({
+  await db.studentNotification.upsert({
     where: { idempotency_key: idempotencyKey },
     update: {},
     create: {
@@ -229,7 +228,7 @@ export async function notifyStudentAssignmentEvaluated(params: {
 
   const idempotencyKey = `EVAL:${assignmentId}:${studentId}:${evaluationKey}`;
 
-  await prisma.studentNotification.upsert({
+  await db.studentNotification.upsert({
     where: { idempotency_key: idempotencyKey },
     update: {},
     create: {
@@ -313,7 +312,7 @@ export async function notifyEligibleStudentsForMeeting(params: {
   await Promise.all(
     studentIds.map((studentId) => {
       const idempotencyKey = `${type}:${meeting.id}:${eventKey}:${studentId}`;
-      return prisma.studentNotification.upsert({
+      return db.studentNotification.upsert({
         where: { idempotency_key: idempotencyKey },
         update: {},
         create: {
@@ -340,7 +339,7 @@ async function insertDoubtNotificationSafe(params: {
   idempotencyKey: string;
 }): Promise<void> {
   const { studentId, doubtId, type, title, message, idempotencyKey } = params;
-  await prisma.studentNotification.upsert({
+  await db.studentNotification.upsert({
     where: { idempotency_key: idempotencyKey },
     update: {},
     create: {
@@ -398,12 +397,12 @@ export async function listStudentNotificationsSafe(
   unreadCount: number;
 }> {
   const [rows, unreadCount] = await Promise.all([
-    prisma.studentNotification.findMany({
+    db.studentNotification.findMany({
       where: { student_id: studentId },
       orderBy: [{ created_at: "desc" }, { id: "desc" }],
       take: limit,
     }),
-    prisma.studentNotification.count({
+    db.studentNotification.count({
       where: { student_id: studentId, is_read: false },
     }),
   ]);

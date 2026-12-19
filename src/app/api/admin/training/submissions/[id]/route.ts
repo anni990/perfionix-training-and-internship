@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { NO_STORE_CACHE_HEADERS } from "@/lib/app-version";
 import { getAdminSession } from "@/lib/auth";
-import { prisma } from "@/lib/prisma";
+import { db } from "@/lib/db";
 import { notifyStudentAssignmentEvaluated } from "@/lib/student-notifications";
 import { revalidateTrainingPaths } from "@/lib/training-modules";
 
@@ -24,7 +24,7 @@ export async function PATCH(
 
   try {
     const body = await request.json().catch(() => ({}));
-    const existing = await prisma.assignmentSubmission.findUnique({
+    const existing = await db.assignmentSubmission.findUnique({
       where: { id },
       include: {
         assignment: { select: { id: true, title: true, max_marks: true } },
@@ -80,7 +80,7 @@ export async function PATCH(
       }
     }
 
-    const updated = await prisma.assignmentSubmission.update({
+    const updated = await db.assignmentSubmission.update({
       where: { id },
       data: {
         status,

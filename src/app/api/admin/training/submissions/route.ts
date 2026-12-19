@@ -1,8 +1,7 @@
-import { Prisma } from "@prisma/client";
+import { db } from "@/lib/db";
 import { NextRequest, NextResponse } from "next/server";
 import { NO_STORE_CACHE_HEADERS } from "@/lib/app-version";
 import { getAdminSession } from "@/lib/auth";
-import { prisma } from "@/lib/prisma";
 import {
   isSubmissionLate,
   paginateList,
@@ -46,25 +45,18 @@ export async function GET(request: NextRequest) {
     ).toUpperCase() as SubmissionFilterStatus;
     const search = (params.get("search")?.trim() || "").toLowerCase();
 
-    const hasRegIdField = Boolean(
-      (
-        Prisma as unknown as {
-          StudentScalarFieldEnum?: Record<string, string>;
-        }
-      ).StudentScalarFieldEnum?.registration_id
-    );
 
     const [cycles, dbModules, assignments, eligibleStudents, rawSubmissions] =
       await Promise.all([
-        prisma.registrationCycle.findMany({
+        db.registrationCycle.findMany({
           orderBy: { cycle_number: "desc" },
           select: { id: true, name: true, cycle_number: true },
         }),
-        prisma.trainingModule.findMany({
+        db.trainingModule.findMany({
           orderBy: [{ sort_order: "asc" }, { name: "asc" }],
           select: { id: true, name: true },
         }),
-        prisma.assignment.findMany({
+        db.assignment.findMany({
           where: { is_archived: false, is_published: true },
           include: {
             cycle: { select: { id: true, name: true, cycle_number: true } },
@@ -74,7 +66,7 @@ export async function GET(request: NextRequest) {
           },
           orderBy: [{ published_at: "asc" }, { id: "asc" }],
         }),
-        prisma.student.findMany({
+        db.student.findMany({
           where: {
             OR: [
               { registration_status: "Confirmed" },
@@ -83,9 +75,8 @@ export async function GET(request: NextRequest) {
           },
           select: {
             id: true,
-            ...(hasRegIdField
-              ? { registration_id: true, profile_image_url: true }
-              : {}),
+            registration_id: true,
+            profile_image_url: true,
             student_name: true,
             email: true,
             cycle_id: true,
@@ -94,7 +85,7 @@ export async function GET(request: NextRequest) {
           },
           orderBy: [{ created_at: "asc" }, { id: "asc" }],
         }),
-        prisma.assignmentSubmission.findMany({
+        db.assignmentSubmission.findMany({
           include: {
             assignment: {
               include: {
@@ -107,9 +98,8 @@ export async function GET(request: NextRequest) {
             student: {
               select: {
                 id: true,
-                ...(hasRegIdField
-                  ? { registration_id: true, profile_image_url: true }
-                  : {}),
+                registration_id: true,
+                profile_image_url: true,
                 student_name: true,
                 email: true,
                 cycle_id: true,

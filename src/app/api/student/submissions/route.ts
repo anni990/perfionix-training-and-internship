@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { NO_STORE_CACHE_HEADERS } from "@/lib/app-version";
 import { notifyAdminStudentSubmitted } from "@/lib/admin-notifications";
 import { isTasksComingSoonMode } from "@/lib/payment-gateway";
-import { prisma } from "@/lib/prisma";
+import { db } from "@/lib/db";
 import { notifyStudentSubmissionSuccess } from "@/lib/student-notifications";
 import {
   getStudentAuthContext,
@@ -54,7 +54,7 @@ export async function GET(request: NextRequest) {
     const statusFilter = (params.get("status")?.trim() || "ALL").toUpperCase();
     const search = (params.get("search")?.trim() || "").toLowerCase();
 
-    const rows = await prisma.assignmentSubmission.findMany({
+    const rows = await db.assignmentSubmission.findMany({
       where: { student_id: ctx.student.id },
       include: {
         assignment: {
@@ -231,13 +231,13 @@ export async function POST(request: NextRequest) {
     }
 
     const legacyFallbackCycle = !ctx.student.cycle_id
-      ? await prisma.registrationCycle.findFirst({
+      ? await db.registrationCycle.findFirst({
           where: { cycle_number: 1 },
           select: { id: true },
         })
       : null;
 
-    const assignment = await prisma.assignment.findFirst({
+    const assignment = await db.assignment.findFirst({
       where: {
         id: assignmentId,
         is_published: true,
@@ -256,7 +256,7 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const existing = await prisma.assignmentSubmission.findUnique({
+    const existing = await db.assignmentSubmission.findUnique({
       where: {
         assignment_id_student_id: {
           assignment_id: assignment.id,
@@ -275,7 +275,7 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const submission = await prisma.assignmentSubmission.upsert({
+    const submission = await db.assignmentSubmission.upsert({
       where: {
         assignment_id_student_id: {
           assignment_id: assignment.id,

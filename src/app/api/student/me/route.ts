@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { NO_STORE_CACHE_HEADERS } from "@/lib/app-version";
-import { prisma } from "@/lib/prisma";
+import { db } from "@/lib/db";
 import {
   getStudentAuthContext,
   sanitizeStudentRecord,
@@ -18,7 +18,7 @@ export async function GET() {
   }
 
   // Update session activity timestamp non-blockingly
-  void prisma.studentSession
+  void db.studentSession
     .update({
       where: { id: ctx.sessionId },
       data: { last_used_at: new Date() },

@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getAdminSession } from "@/lib/auth";
 import { formatDateToIstDisplay, formatIsoToIstInputValue, parseIstInputToDate } from "@/lib/ist-time";
-import { prisma } from "@/lib/prisma";
+import { db } from "@/lib/db";
 import {
   buildPublicRegistrationStatus,
   countOccupiedSeatsInCycle,
@@ -18,7 +18,7 @@ async function loadAdminRegistrationPayload(selectedCycleId?: string | null) {
   );
   const activeStatus = buildPublicRegistrationStatus(activeSnapshot);
 
-  const cycles = await prisma.registrationCycle.findMany({
+  const cycles = await db.registrationCycle.findMany({
     orderBy: { cycle_number: "desc" },
     include: {
       _count: {
@@ -29,7 +29,7 @@ async function loadAdminRegistrationPayload(selectedCycleId?: string | null) {
 
   const cycleSummaries = await Promise.all(
     cycles.map(async (cycle) => {
-      const counts = await countOccupiedSeatsInCycle(prisma, cycle.id, now);
+      const counts = await countOccupiedSeatsInCycle(db, cycle.id, now);
       return {
         id: cycle.id,
         cycle_number: cycle.cycle_number,
@@ -52,7 +52,7 @@ async function loadAdminRegistrationPayload(selectedCycleId?: string | null) {
   );
 
   const targetCycleId = selectedCycleId || activeStatus.cycleId;
-  const cycleStudents = await prisma.student.findMany({
+  const cycleStudents = await db.student.findMany({
     where: { cycle_id: targetCycleId },
     select: {
       id: true,

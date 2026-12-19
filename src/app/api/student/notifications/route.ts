@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { NO_STORE_CACHE_HEADERS } from "@/lib/app-version";
-import { prisma } from "@/lib/prisma";
+import { db } from "@/lib/db";
 import {
   getStudentAuthContext,
   unauthorizedStudentResponse,
@@ -55,7 +55,7 @@ export async function PATCH(request: NextRequest) {
     const action = String(body?.action ?? "").trim();
 
     if (action === "mark_all_read") {
-      await prisma.studentNotification.updateMany({
+      await db.studentNotification.updateMany({
         where: {
           student_id: ctx.student.id,
           is_read: false,
@@ -74,7 +74,7 @@ export async function PATCH(request: NextRequest) {
         );
       }
 
-      const updated = await prisma.studentNotification.updateMany({
+      const updated = await db.studentNotification.updateMany({
         where: {
           id: notificationId,
           student_id: ctx.student.id,
@@ -87,7 +87,7 @@ export async function PATCH(request: NextRequest) {
       });
 
       if (updated.count === 0) {
-        const exists = await prisma.studentNotification.findFirst({
+        const exists = await db.studentNotification.findFirst({
           where: { id: notificationId, student_id: ctx.student.id },
           select: { id: true },
         });

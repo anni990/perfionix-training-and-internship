@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import type { Prisma } from "@prisma/client";
+import { db, type PaymentWhere, type StudentWhere } from "@/lib/db";
 import { getAdminSession } from "@/lib/auth";
 import {
   ALL_FAILED_OR_REJECTED_STATUSES,
@@ -10,7 +10,6 @@ import {
   SUCCESS_PAYMENT_STATUSES,
   VERIFIED_PAYMENT_STATUSES,
 } from "@/lib/payment-status";
-import { prisma } from "@/lib/prisma";
 
 function escapeCsvCell(value: string): string {
   const safe = /^[=+\-@]/.test(value) ? `'${value}` : value;
@@ -30,7 +29,7 @@ export async function GET(request: NextRequest) {
   const status = params.get("status")?.trim();
   const channel = params.get("channel")?.trim();
 
-  const where: Prisma.StudentWhereInput = {};
+  const where: StudentWhere = {};
   if (search) {
     where.OR = [
       { registration_id: { contains: search, mode: "insensitive" } },
@@ -42,7 +41,7 @@ export async function GET(request: NextRequest) {
   if (college) where.college_name = { contains: college, mode: "insensitive" };
   if (branch) where.branch = branch;
 
-  const paymentSome: Prisma.PaymentWhereInput = {};
+  const paymentSome: PaymentWhere = {};
   if (channel === "MANUAL_QR" || channel === "CASHFREE") {
     paymentSome.payment_channel = channel;
   }
@@ -65,7 +64,7 @@ export async function GET(request: NextRequest) {
     where.payments = { some: paymentSome };
   }
 
-  const students = await prisma.student.findMany({
+  const students = await db.student.findMany({
     where,
     include: {
       payments: {

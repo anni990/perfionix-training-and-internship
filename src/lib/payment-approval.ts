@@ -2,8 +2,8 @@ import type {
   PaymentChannel,
   PaymentStatus,
   PaymentVerificationStatus,
-  Prisma,
-} from "@prisma/client";
+  Transaction,
+} from "@/lib/db";
 import { buildPaymentVerificationNotificationEvent } from "@/lib/notification-templates";
 import { assignSequentialRegistrationIdTx } from "@/lib/registration-id";
 import {
@@ -40,7 +40,7 @@ export interface ApprovePaymentSeatInput {
  * so seat counting, status promotion, audit logs, and cycle limits stay consistent.
  */
 export async function approvePaymentAndAllocateSeatTx(
-  tx: Prisma.TransactionClient,
+  tx: Transaction,
   input: ApprovePaymentSeatInput
 ) {
   const now = input.now ?? new Date();

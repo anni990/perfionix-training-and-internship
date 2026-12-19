@@ -1,8 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
-import { Prisma } from "@prisma/client";
+import { db, UniqueConstraintError } from "@/lib/db";
 import { getConfiguredProgramFeeInr } from "@/lib/cashfree";
 import { deletePaymentScreenshot, storePaymentScreenshot } from "@/lib/cloudinary";
-import { prisma } from "@/lib/prisma";
 import {
   countOccupiedSeatsInCycle,
   ensureAndLockLatestCycle,
@@ -92,7 +91,7 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const existingUtr = await prisma.payment.findFirst({
+    const existingUtr = await db.payment.findFirst({
       where: { upi_utr: normalizedUtr },
       select: { id: true },
     });
@@ -184,19 +183,8 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: error.message }, { status: error.status });
     }
 
-    if (
-      error instanceof Prisma.PrismaClientKnownRequestError &&
-      error.code === "P2002"
-    ) {
-      const target = error.meta?.target;
-      const targets = Array.isArray(target)
-        ? target.map(String)
-        : typeof target === "string"
-          ? [target]
-          : [];
-      if (targets.some((t) => t.includes("upi_utr"))) {
-        return NextResponse.json({ error: DUPLICATE_UTR_ERROR }, { status: 409 });
-      }
+    if (error instanceof UniqueConstraintError && error.fields.includes("upi_utr")) {
+      return NextResponse.json({ error: DUPLICATE_UTR_ERROR }, { status: 409 });
     }
 
     console.error("Student resubmit payment error:", error);

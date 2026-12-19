@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { NO_STORE_CACHE_HEADERS } from "@/lib/app-version";
 import { getAdminSession } from "@/lib/auth";
 import { parseIstInputToDate } from "@/lib/ist-time";
-import { prisma } from "@/lib/prisma";
+import { db } from "@/lib/db";
 import { notifyEligibleStudentsForAssignment } from "@/lib/student-notifications";
 import {
   attachDocumentsToAssignment,
@@ -49,7 +49,7 @@ export async function POST(request: NextRequest) {
 
     // Idempotency check prevents duplicate creation on double-clicks or network retries
     if (clientRequestId) {
-      const existingByRequest = await prisma.assignment.findFirst({
+      const existingByRequest = await db.assignment.findFirst({
         where: { client_request_id: clientRequestId },
         include: {
           cycle: { select: { id: true, name: true, cycle_number: true } },
@@ -71,7 +71,7 @@ export async function POST(request: NextRequest) {
     }
 
     if (cycleId) {
-      const cycleExists = await prisma.registrationCycle.findUnique({
+      const cycleExists = await db.registrationCycle.findUnique({
         where: { id: cycleId },
         select: { id: true },
       });
@@ -98,11 +98,11 @@ export async function POST(request: NextRequest) {
     }
 
     const resolvedModule = moduleIdInput
-      ? await prisma.trainingModule.findUnique({
+      ? await db.trainingModule.findUnique({
           where: { id: moduleIdInput },
         })
       : moduleNameInput
-        ? await prisma.trainingModule.findFirst({
+        ? await db.trainingModule.findFirst({
             where: {
               name: { equals: moduleNameInput, mode: "insensitive" },
             },
@@ -141,7 +141,7 @@ export async function POST(request: NextRequest) {
       deadline = parsed;
     }
 
-    const assignment = await prisma.$transaction(async (tx) => {
+    const assignment = await db.$transaction(async (tx) => {
       const created = await tx.assignment.create({
         data: {
           cycle_id: cycleId,

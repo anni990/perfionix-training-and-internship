@@ -7,7 +7,7 @@ import {
   sanitizeDocumentFilename,
 } from "@/lib/cloudinary";
 import { isTasksComingSoonMode } from "@/lib/payment-gateway";
-import { prisma } from "@/lib/prisma";
+import { db } from "@/lib/db";
 import { getStudentAuthContext } from "@/lib/student-auth";
 
 export const dynamic = "force-dynamic";
@@ -35,7 +35,7 @@ export async function GET(
   }
 
   try {
-    const attachment = await prisma.assignmentAttachment.findUnique({
+    const attachment = await db.assignmentAttachment.findUnique({
       where: { id: attachmentId },
       include: {
         assignment: {
@@ -79,7 +79,7 @@ export async function GET(
         if (studentCtx.student.cycle_id) {
           return NextResponse.json({ error: "Forbidden" }, { status: 403 });
         }
-        const cycle1 = await prisma.registrationCycle.findFirst({
+        const cycle1 = await db.registrationCycle.findFirst({
           where: { cycle_number: 1 },
           select: { id: true },
         });

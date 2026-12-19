@@ -6,7 +6,7 @@ import {
   deleteAssignmentDocument,
   storeAssignmentDocument,
 } from "@/lib/cloudinary";
-import { prisma } from "@/lib/prisma";
+import { db } from "@/lib/db";
 import { notifyPublishedAssignmentResourcesUpdated } from "@/lib/student-notifications";
 import { serializeAttachment } from "@/lib/training-modules";
 import {
@@ -42,7 +42,7 @@ export async function POST(
   let newPublicId: string | null = null;
 
   try {
-    const existing = await prisma.assignmentAttachment.findUnique({
+    const existing = await db.assignmentAttachment.findUnique({
       where: { id: attachmentId },
     });
     if (!existing) {
@@ -137,7 +137,7 @@ export async function POST(
     newStorageUrl = stored.storageUrl;
     newPublicId = stored.publicId;
 
-    const updated = await prisma.assignmentAttachment.update({
+    const updated = await db.assignmentAttachment.update({
       where: { id: attachmentId },
       data: {
         display_name: nextDisplayName,

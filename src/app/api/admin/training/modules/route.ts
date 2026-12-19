@@ -2,7 +2,7 @@ import { revalidatePath } from "next/cache";
 import { NextRequest, NextResponse } from "next/server";
 import { NO_STORE_CACHE_HEADERS } from "@/lib/app-version";
 import { getAdminSession } from "@/lib/auth";
-import { prisma } from "@/lib/prisma";
+import { db } from "@/lib/db";
 import {
   ensureDefaultTrainingModules,
   listDynamicTrainingModules,
@@ -70,7 +70,7 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const duplicate = await prisma.trainingModule.findFirst({
+    const duplicate = await db.trainingModule.findFirst({
       where: {
         name: {
           equals: name,
@@ -87,12 +87,12 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const maxSort = await prisma.trainingModule.aggregate({
+    const maxSort = await db.trainingModule.aggregate({
       _max: { sort_order: true },
     });
     const nextOrder = (maxSort._max.sort_order ?? -1) + 1;
 
-    const created = await prisma.trainingModule.create({
+    const created = await db.trainingModule.create({
       data: {
         name,
         description,

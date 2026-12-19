@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { NO_STORE_CACHE_HEADERS } from "@/lib/app-version";
-import { prisma } from "@/lib/prisma";
+import { db } from "@/lib/db";
 import {
   buildStudentCookieOptions,
   createStudentSessionCookieValue,
@@ -11,7 +11,7 @@ import {
 } from "@/lib/student-auth";
 import {
   findStudentDuplicates,
-  mapPrismaUniqueError,
+  mapUniqueError,
   normalizeUniqueStudentValues,
 } from "@/lib/student-uniqueness";
 import { revalidateTrainingPaths } from "@/lib/training-modules";
@@ -117,7 +117,7 @@ export async function PATCH(request: NextRequest) {
         typeof body?.emailVerificationId === "string"
           ? body.emailVerificationId.trim()
           : "";
-      const verifiedEmailChallenge = await prisma.studentContactVerification.findFirst({
+      const verifiedEmailChallenge = await db.studentContactVerification.findFirst({
         where: {
           ...(emailVerificationId ? { id: emailVerificationId } : {}),
           student_id: ctx.student.id,
@@ -147,7 +147,7 @@ export async function PATCH(request: NextRequest) {
         typeof body?.mobileVerificationId === "string"
           ? body.mobileVerificationId.trim()
           : "";
-      const verifiedMobileChallenge = await prisma.studentContactVerification.findFirst({
+      const verifiedMobileChallenge = await db.studentContactVerification.findFirst({
         where: {
           ...(mobileVerificationId ? { id: mobileVerificationId } : {}),
           student_id: ctx.student.id,
@@ -180,7 +180,7 @@ export async function PATCH(request: NextRequest) {
       );
     }
 
-    const updatedStudent = await prisma.$transaction(async (tx) => {
+    const updatedStudent = await db.$transaction(async (tx) => {
       const saved = await tx.student.update({
         where: { id: ctx.student.id },
         data: {
@@ -222,7 +222,7 @@ export async function PATCH(request: NextRequest) {
         email: updatedStudent.email,
         rememberMe: true,
       });
-      await prisma.studentSession
+      await db.studentSession
         .update({
           where: { id: ctx.sessionId },
           data: { revoked_at: new Date() },
@@ -238,7 +238,7 @@ export async function PATCH(request: NextRequest) {
 
     return response;
   } catch (error) {
-    const uniqueErrors = mapPrismaUniqueError(error);
+    const uniqueErrors = mapUniqueError(error);
     if (uniqueErrors) {
       return NextResponse.json(
         { error: Object.values(uniqueErrors)[0], fieldErrors: uniqueErrors },

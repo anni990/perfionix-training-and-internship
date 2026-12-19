@@ -1,8 +1,4 @@
-import type {
-  NotificationDeliveryStatus,
-  NotificationEventType,
-  Prisma,
-} from "@prisma/client";
+import type { NotificationDeliveryStatus, NotificationEventType } from "@/lib/db";
 
 export interface PaymentNotificationInput {
   studentId: string;
@@ -26,7 +22,7 @@ export interface BuiltNotificationEvent {
   subject: string;
   html_body: string;
   text_body: string;
-  payload: Prisma.InputJsonValue;
+  payload: unknown;
 }
 
 function escapeHtml(text: string): string {

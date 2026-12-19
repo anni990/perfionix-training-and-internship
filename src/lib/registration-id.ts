@@ -1,4 +1,4 @@
-import type { Prisma } from "@prisma/client";
+import type { Transaction } from "@/lib/db";
 
 export function formatSequentialRegistrationId(seqNum: number): string {
   const safeNum = Math.max(1, Math.floor(seqNum));
@@ -11,7 +11,7 @@ export function formatSequentialRegistrationId(seqNum: number): string {
  * approval are finalized. Never reuses previously issued sequence numbers.
  */
 export async function assignSequentialRegistrationIdTx(
-  tx: Prisma.TransactionClient,
+  tx: Transaction,
   studentId: string
 ): Promise<string> {
   const existing = await tx.student.findUnique({

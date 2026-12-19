@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import type { Prisma } from "@prisma/client";
+import { db, type PaymentWhere, type StudentWhere } from "@/lib/db";
 import { BRANCH_OPTIONS } from "@/config/program";
 import { getAdminSession } from "@/lib/auth";
 import { deletePaymentScreenshot, deleteProfileImage, deleteResume } from "@/lib/cloudinary";
@@ -12,10 +12,9 @@ import {
   SUCCESS_PAYMENT_STATUSES,
   VERIFIED_PAYMENT_STATUSES,
 } from "@/lib/payment-status";
-import { prisma } from "@/lib/prisma";
 import { reconcileCycleStateTx, runCycleTransaction } from "@/lib/registration-cycles";
 
-function buildStudentWhere(params: URLSearchParams): Prisma.StudentWhereInput {
+function buildStudentWhere(params: URLSearchParams): StudentWhere {
   const search = params.get("search")?.trim();
   const college = params.get("college")?.trim();
   const branch = params.get("branch")?.trim();
@@ -23,7 +22,7 @@ function buildStudentWhere(params: URLSearchParams): Prisma.StudentWhereInput {
   const channel = params.get("channel")?.trim();
   const cycleId = params.get("cycleId")?.trim();
 
-  const where: Prisma.StudentWhereInput = {};
+  const where: StudentWhere = {};
 
   if (cycleId) {
     where.cycle_id = cycleId;
@@ -57,7 +56,7 @@ function buildStudentWhere(params: URLSearchParams): Prisma.StudentWhereInput {
     where.branch = branch;
   }
 
-  const paymentSome: Prisma.PaymentWhereInput = {};
+  const paymentSome: PaymentWhere = {};
   if (channel === "MANUAL_QR" || channel === "CASHFREE") {
     paymentSome.payment_channel = channel;
   }
@@ -98,8 +97,8 @@ export async function GET(request: NextRequest) {
     const where = buildStudentWhere(params);
 
     const [total, students, colleges, dbBranches] = await Promise.all([
-      prisma.student.count({ where }),
-      prisma.student.findMany({
+      db.student.count({ where }),
+      db.student.findMany({
         where,
         select: {
           id: true,
@@ -152,12 +151,12 @@ export async function GET(request: NextRequest) {
         skip: (page - 1) * limit,
         take: limit,
       }),
-      prisma.student.findMany({
+      db.student.findMany({
         distinct: ["college_name"],
         select: { college_name: true },
         orderBy: { college_name: "asc" },
       }),
-      prisma.student.findMany({
+      db.student.findMany({
         distinct: ["branch"],
         select: { branch: true },
         orderBy: { branch: "asc" },
@@ -224,7 +223,7 @@ export async function DELETE(request: NextRequest) {
       );
     }
 
-    const students = await prisma.student.findMany({
+    const students = await db.student.findMany({
       where: { id: { in: ids } },
       include: {
         payments: { select: { screenshot_url: true } },

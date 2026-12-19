@@ -14,7 +14,7 @@ import {
 } from "@/lib/checkout-session";
 import { verifyOrderWithCashfree } from "@/lib/payment-reconcile";
 import { SUCCESS_PAYMENT_STATUSES } from "@/lib/payment-status";
-import { prisma } from "@/lib/prisma";
+import { db } from "@/lib/db";
 import {
   countOccupiedSeatsInCycle,
   getReservationExpiryDate,
@@ -64,7 +64,7 @@ export async function POST(request: NextRequest) {
     let resolvedStudentId: string | undefined = checkoutSession.studentId;
 
     if (requestedOrderId) {
-      const pendingOrder = await prisma.pendingCashfreeOrder.findUnique({
+      const pendingOrder = await db.pendingCashfreeOrder.findUnique({
         where: { cashfree_order_id: requestedOrderId },
         select: { checkout_id: true },
       });
@@ -82,7 +82,7 @@ export async function POST(request: NextRequest) {
         resolvedCheckoutId = pendingOrder.checkout_id;
         resolvedStudentId = undefined;
       } else {
-        const existingOrder = await prisma.payment.findFirst({
+        const existingOrder = await db.payment.findFirst({
           where: { cashfree_order_id: requestedOrderId },
           select: { student_id: true },
         });
@@ -126,7 +126,7 @@ export async function POST(request: NextRequest) {
     // PATH A: Temporary PendingRegistrationCheckout (zero permanent Student yet)
     // =========================================================================
     if (resolvedCheckoutId) {
-      const draft = await prisma.pendingRegistrationCheckout.findUnique({
+      const draft = await db.pendingRegistrationCheckout.findUnique({
         where: { id: resolvedCheckoutId },
         include: {
           orders: {
@@ -312,7 +312,7 @@ export async function POST(request: NextRequest) {
         throw cfError;
       }
 
-      await prisma.pendingCashfreeOrder.create({
+      await db.pendingCashfreeOrder.create({
         data: {
           checkout_id: draft.id,
           cashfree_order_id: cfOrder.order_id,
@@ -354,7 +354,7 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const student = await prisma.student.findUnique({
+    const student = await db.student.findUnique({
       where: { id: resolvedStudentId },
       include: {
         payments: {
@@ -561,7 +561,7 @@ export async function POST(request: NextRequest) {
       throw cfError;
     }
 
-    await prisma.payment.create({
+    await db.payment.create({
       data: {
         student_id: student.id,
         payment_channel: "CASHFREE",

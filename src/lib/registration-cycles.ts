@@ -1,7 +1,6 @@
-import type { Prisma, RegistrationCycle } from "@prisma/client";
+import { db, type RegistrationCycle, type Transaction } from "@/lib/db";
 import { getConfiguredProgramFeeInr } from "@/lib/cashfree";
 import { formatDateToIstDisplay } from "@/lib/ist-time";
-import { prisma } from "@/lib/prisma";
 import { assignSequentialRegistrationIdTx } from "@/lib/registration-id";
 
 export const DEFAULT_MAX_REGISTRATION_LIMIT = 10;
@@ -33,16 +32,13 @@ export interface CycleSnapshot {
 }
 
 export function runCycleTransaction<T>(
-  fn: (tx: Prisma.TransactionClient) => Promise<T>
+  fn: (tx: Transaction) => Promise<T>
 ): Promise<T> {
-  return prisma.$transaction(fn, {
-    maxWait: 15000,
-    timeout: 25000,
-  });
+  return db.$transaction(fn);
 }
 
 export async function releaseExpiredReservationsInCycle(
-  tx: Prisma.TransactionClient,
+  tx: Transaction,
   cycleId: string,
   now: Date
 ): Promise<number> {
@@ -78,7 +74,7 @@ export async function releaseExpiredReservationsInCycle(
 }
 
 export async function ensureAndLockLatestCycle(
-  tx: Prisma.TransactionClient
+  tx: Transaction
 ): Promise<RegistrationCycle> {
   const latest = await tx.registrationCycle.findFirst({
     orderBy: { cycle_number: "desc" },
@@ -110,7 +106,7 @@ export async function ensureAndLockLatestCycle(
 }
 
 export async function countOccupiedSeatsInCycle(
-  tx: Prisma.TransactionClient | typeof prisma,
+  tx: Transaction | typeof db,
   cycleId: string,
   now: Date,
   excludeStudentId?: string,
@@ -205,7 +201,7 @@ export async function countOccupiedSeatsInCycle(
 }
 
 async function isCashfreeGatewayActiveInTx(
-  tx: Prisma.TransactionClient | typeof prisma
+  tx: Transaction | typeof db
 ): Promise<boolean> {
   const row = await tx.paymentGatewaySettings.findUnique({
     where: { id: "default" },
@@ -215,7 +211,7 @@ async function isCashfreeGatewayActiveInTx(
 }
 
 export async function syncPendingCashfreeApprovalsInCycleTx(
-  tx: Prisma.TransactionClient,
+  tx: Transaction,
   cycleId: string,
   maxLimit: number,
   now: Date,
@@ -349,7 +345,7 @@ export async function syncPendingCashfreeApprovalsInCycleTx(
 }
 
 export async function reconcileCycleStateTx(
-  tx: Prisma.TransactionClient,
+  tx: Transaction,
   now: Date = new Date(),
   cashfreeActive?: boolean
 ): Promise<CycleSnapshot> {
@@ -476,7 +472,7 @@ export function buildPublicRegistrationStatus(
 
 export async function getPublicRegistrationStatus(): Promise<PublicRegistrationStatus> {
   const now = new Date();
-  const latest = await prisma.registrationCycle.findFirst({
+  const latest = await db.registrationCycle.findFirst({
     orderBy: { cycle_number: "desc" },
   });
 
@@ -487,7 +483,7 @@ export async function getPublicRegistrationStatus(): Promise<PublicRegistrationS
     return buildPublicRegistrationStatus(snapshot);
   }
 
-  const cashfreeActive = await isCashfreeGatewayActiveInTx(prisma);
+  const cashfreeActive = await isCashfreeGatewayActiveInTx(db);
 
   const [
     counts,
@@ -496,15 +492,15 @@ export async function getPublicRegistrationStatus(): Promise<PublicRegistrationS
     legacyNullApprovedCount,
     pendingCashfreeSyncCount,
   ] = await Promise.all([
-    countOccupiedSeatsInCycle(prisma, latest.id, now),
-    prisma.student.count({
+    countOccupiedSeatsInCycle(db, latest.id, now),
+    db.student.count({
       where: {
         cycle_id: latest.id,
         registration_status: "Pending",
         seat_reserved_until: { not: null, lte: now },
       },
     }),
-    prisma.pendingRegistrationCheckout.count({
+    db.pendingRegistrationCheckout.count({
       where: {
         cycle_id: latest.id,
         materialized_student_id: null,
@@ -512,7 +508,7 @@ export async function getPublicRegistrationStatus(): Promise<PublicRegistrationS
       },
     }),
     latest.cycle_number === 1
-      ? prisma.student.count({
+      ? db.student.count({
           where: {
             cycle_id: null,
             OR: [
@@ -526,7 +522,7 @@ export async function getPublicRegistrationStatus(): Promise<PublicRegistrationS
         })
       : Promise.resolve(0),
     cashfreeActive
-      ? prisma.payment.count({
+      ? db.payment.count({
           where: {
             payment_channel: "CASHFREE",
             status: { in: ["Success", "SUCCESS"] },

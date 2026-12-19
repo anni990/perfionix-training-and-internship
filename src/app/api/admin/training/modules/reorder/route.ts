@@ -2,7 +2,7 @@ import { revalidatePath } from "next/cache";
 import { NextRequest, NextResponse } from "next/server";
 import { NO_STORE_CACHE_HEADERS } from "@/lib/app-version";
 import { getAdminSession } from "@/lib/auth";
-import { prisma } from "@/lib/prisma";
+import { db } from "@/lib/db";
 import { listDynamicTrainingModules } from "@/lib/training-modules";
 
 export const dynamic = "force-dynamic";
@@ -22,7 +22,7 @@ export async function PATCH(request: NextRequest) {
       ? body.orderedIds.map((x: unknown) => String(x ?? "").trim()).filter(Boolean)
       : [];
 
-    const existing = await prisma.trainingModule.findMany({
+    const existing = await db.trainingModule.findMany({
       select: { id: true },
     });
 
@@ -45,14 +45,14 @@ export async function PATCH(request: NextRequest) {
       seen.add(id);
     }
 
-    await prisma.$transaction(
-      orderedIds.map((id: string, index: number) =>
-        prisma.trainingModule.update({
+    await db.$transaction(async (tx) => {
+      for (const [index, id] of (orderedIds as string[]).entries()) {
+        await tx.trainingModule.update({
           where: { id },
           data: { sort_order: index },
-        })
-      )
-    );
+        });
+      }
+    });
 
     for (const p of ["/admin/training", "/student/dashboard"]) {
       try {

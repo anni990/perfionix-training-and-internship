@@ -1,6 +1,5 @@
 import { revalidatePath } from "next/cache";
-import type { Prisma } from "@prisma/client";
-import { prisma } from "@/lib/prisma";
+import { db, type Transaction } from "@/lib/db";
 import { deleteAssignmentDocument } from "@/lib/cloudinary";
 import {
   formatIstDateDdMmYyyy,
@@ -60,12 +59,12 @@ export const DEFAULT_MODULE_SEEDS: Array<{
 ];
 
 export async function ensureDefaultTrainingModules(): Promise<void> {
-  const count = await prisma.trainingModule.count();
+  const count = await db.trainingModule.count();
   if (count > 0) return;
 
   for (let i = 0; i < DEFAULT_MODULE_SEEDS.length; i += 1) {
     const seed = DEFAULT_MODULE_SEEDS[i];
-    await prisma.trainingModule
+    await db.trainingModule
       .upsert({
         where: { name: seed.name },
         update: {},
@@ -83,7 +82,7 @@ export async function ensureDefaultTrainingModules(): Promise<void> {
 export async function listDynamicTrainingModules() {
   await ensureDefaultTrainingModules();
 
-  const modules = await prisma.trainingModule.findMany({
+  const modules = await db.trainingModule.findMany({
     orderBy: [{ sort_order: "asc" }, { created_at: "asc" }],
     include: {
       assignments: {
@@ -98,7 +97,7 @@ export async function listDynamicTrainingModules() {
   });
 
   // Also check doubts/legacy name matches for accurate delete guard
-  const doubtsByModule = await prisma.mentorDoubt.groupBy({
+  const doubtsByModule = await db.mentorDoubt.groupBy({
     by: ["module_name"],
     _count: { _all: true },
   });
@@ -179,7 +178,7 @@ export class AttachmentLinkError extends Error {
  * and Save Changes (PATCH) so attachment persistence is consistent across both workflows.
  */
 export async function attachDocumentsToAssignment(
-  tx: Prisma.TransactionClient,
+  tx: Transaction,
   assignmentId: string,
   rawAttachmentIds: string[]
 ): Promise<void> {
@@ -265,7 +264,7 @@ export async function cleanupOrphanedAssignmentAttachments(
   maxAgeHours = 24
 ): Promise<number> {
   const cutoff = new Date(Date.now() - maxAgeHours * 60 * 60 * 1000);
-  const stale = await prisma.assignmentAttachment.findMany({
+  const stale = await db.assignmentAttachment.findMany({
     where: {
       assignment_id: null,
       created_at: { lt: cutoff },
@@ -284,7 +283,7 @@ export async function cleanupOrphanedAssignmentAttachments(
 
   const filteredStale = stale;
   if (filteredStale.length > 0) {
-    await prisma.assignmentAttachment.deleteMany({
+    await db.assignmentAttachment.deleteMany({
       where: { id: { in: filteredStale.map((s) => s.id) } },
     });
   }

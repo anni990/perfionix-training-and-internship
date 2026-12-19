@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { NO_STORE_CACHE_HEADERS } from "@/lib/app-version";
 import { deletePaymentScreenshot, storeDoubtScreenshot } from "@/lib/cloudinary";
 import { isTasksComingSoonMode } from "@/lib/payment-gateway";
-import { prisma } from "@/lib/prisma";
+import { db } from "@/lib/db";
 import {
   getStudentAuthContext,
   unauthorizedStudentResponse,
@@ -39,7 +39,7 @@ export async function GET() {
     );
   }
 
-  const doubts = await prisma.mentorDoubt.findMany({
+  const doubts = await db.mentorDoubt.findMany({
     where: { student_id: ctx.student.id },
     include: {
       assignment: { select: { id: true, title: true, module_name: true } },
@@ -125,13 +125,13 @@ export async function POST(request: NextRequest) {
 
     if (assignmentId) {
       const legacyFallbackCycle = !ctx.student.cycle_id
-        ? await prisma.registrationCycle.findFirst({
+        ? await db.registrationCycle.findFirst({
             where: { cycle_number: 1 },
             select: { id: true },
           })
         : null;
 
-      const validAssignment = await prisma.assignment.findFirst({
+      const validAssignment = await db.assignment.findFirst({
         where: {
           id: assignmentId,
           is_published: true,
@@ -170,7 +170,7 @@ export async function POST(request: NextRequest) {
       storedScreenshotUrl = await storeDoubtScreenshot(buf, sig);
     }
 
-    const doubt = await prisma.mentorDoubt.create({
+    const doubt = await db.mentorDoubt.create({
       data: {
         student_id: ctx.student.id,
         cycle_id: ctx.student.cycle_id ?? null,

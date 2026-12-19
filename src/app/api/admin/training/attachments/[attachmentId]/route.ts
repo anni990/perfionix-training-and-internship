@@ -3,7 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { NO_STORE_CACHE_HEADERS } from "@/lib/app-version";
 import { getAdminSession } from "@/lib/auth";
 import { deleteAssignmentDocument } from "@/lib/cloudinary";
-import { prisma } from "@/lib/prisma";
+import { db } from "@/lib/db";
 import { notifyPublishedAssignmentResourcesUpdated } from "@/lib/student-notifications";
 import { serializeAttachment } from "@/lib/training-modules";
 
@@ -30,7 +30,7 @@ export async function PATCH(
   }
 
   try {
-    const existing = await prisma.assignmentAttachment.findUnique({
+    const existing = await db.assignmentAttachment.findUnique({
       where: { id: attachmentId },
     });
     if (!existing) {
@@ -64,7 +64,7 @@ export async function PATCH(
       );
     }
 
-    const updated = await prisma.assignmentAttachment.update({
+    const updated = await db.assignmentAttachment.update({
       where: { id: attachmentId },
       data: {
         display_name: displayName,
@@ -119,7 +119,7 @@ export async function DELETE(
   }
 
   try {
-    const existing = await prisma.assignmentAttachment.findUnique({
+    const existing = await db.assignmentAttachment.findUnique({
       where: { id: attachmentId },
     });
     if (!existing) {
@@ -129,7 +129,7 @@ export async function DELETE(
       );
     }
 
-    await prisma.assignmentAttachment.delete({
+    await db.assignmentAttachment.delete({
       where: { id: attachmentId },
     });
 

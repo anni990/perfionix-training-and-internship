@@ -3,7 +3,7 @@ import { NO_STORE_CACHE_HEADERS } from "@/lib/app-version";
 import { getAdminSession } from "@/lib/auth";
 import { fetchPaymentScreenshotBuffer } from "@/lib/cloudinary";
 import { isTasksComingSoonMode } from "@/lib/payment-gateway";
-import { prisma } from "@/lib/prisma";
+import { db } from "@/lib/db";
 import { getStudentAuthContext } from "@/lib/student-auth";
 
 export async function GET(
@@ -34,7 +34,7 @@ export async function GET(
     );
   }
 
-  const doubt = await prisma.mentorDoubt.findUnique({
+  const doubt = await db.mentorDoubt.findUnique({
     where: { id },
     select: {
       id: true,

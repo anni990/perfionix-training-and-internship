@@ -1,8 +1,6 @@
 import "dotenv/config";
 import bcrypt from "bcryptjs";
-import { PrismaClient } from "@prisma/client";
-
-const prisma = new PrismaClient();
+import { db } from "../src/lib/db";
 
 async function main() {
   const email = (process.env.ADMIN_EMAIL || "admin@perfionixai.com").trim().toLowerCase();
@@ -10,7 +8,7 @@ async function main() {
 
   const passwordHash = await bcrypt.hash(password, 12);
 
-  await prisma.admin.upsert({
+  await db.admin.upsert({
     where: { email },
     update: { password_hash: passwordHash },
     create: {
@@ -28,5 +26,5 @@ main()
     process.exit(1);
   })
   .finally(async () => {
-    await prisma.$disconnect();
+    await db.$disconnect();
   });

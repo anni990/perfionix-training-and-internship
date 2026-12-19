@@ -1,7 +1,7 @@
 import bcrypt from "bcryptjs";
 import { NextRequest, NextResponse } from "next/server";
 import { ADMIN_COOKIE_NAME, signAdminToken } from "@/lib/auth";
-import { prisma } from "@/lib/prisma";
+import { db } from "@/lib/db";
 import { normalizeEmail } from "@/lib/validation";
 
 export async function POST(request: NextRequest) {
@@ -17,7 +17,7 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const admin = await prisma.admin.findUnique({ where: { email } });
+    const admin = await db.admin.findUnique({ where: { email } });
     if (!admin) {
       return NextResponse.json(
         { error: "Invalid email or password." },

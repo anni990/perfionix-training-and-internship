@@ -16,7 +16,7 @@ const nextConfig: NextConfig = {
   env: {
     NEXT_PUBLIC_APP_VERSION: BUILD_VERSION,
   },
-  serverExternalPackages: ["@prisma/client", "bcryptjs", "ws"],
+  serverExternalPackages: ["mongodb", "bcryptjs", "ws"],
   images: {
     remotePatterns: [
       {
