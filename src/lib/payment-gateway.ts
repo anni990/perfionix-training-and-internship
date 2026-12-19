@@ -29,73 +29,37 @@ export interface TasksComingSoonConfig {
   updatedBy: string | null;
 }
 
-interface RawGatewaySettingsRow {
-  id: string;
-  active_payment_gateway: ActivePaymentGateway;
-  tasks_coming_soon_mode: boolean;
-  config_version: number;
-  updated_by: string | null;
-  updated_at: Date;
-}
-
-async function ensureDefaultGatewaySettings(): Promise<RawGatewaySettingsRow> {
-  const existing = await prisma.$queryRaw<RawGatewaySettingsRow[]>`
-    SELECT
-      id,
-      active_payment_gateway,
-      COALESCE(tasks_coming_soon_mode, false) AS tasks_coming_soon_mode,
-      config_version,
-      updated_by,
-      updated_at
-    FROM "PaymentGatewaySettings"
-    WHERE id = ${PAYMENT_GATEWAY_SETTINGS_ID}
-    LIMIT 1
-  `;
-  if (existing[0]) {
-    return existing[0];
+async function ensureDefaultGatewaySettings(): Promise<PaymentGatewaySettings> {
+  const existing = await prisma.paymentGatewaySettings.findUnique({
+    where: { id: PAYMENT_GATEWAY_SETTINGS_ID },
+  });
+  if (existing) {
+    return existing;
   }
 
-  const inserted = await prisma.$queryRaw<RawGatewaySettingsRow[]>`
-    INSERT INTO "PaymentGatewaySettings" (
-      id,
-      active_payment_gateway,
-      tasks_coming_soon_mode,
-      config_version,
-      updated_by,
-      created_at,
-      updated_at
-    )
-    VALUES (
-      ${PAYMENT_GATEWAY_SETTINGS_ID},
-      'CASHFREE'::"ActivePaymentGateway",
-      false,
-      1,
-      'system-default',
-      NOW(),
-      NOW()
-    )
-    ON CONFLICT (id) DO UPDATE SET id = EXCLUDED.id
-    RETURNING
-      id,
-      active_payment_gateway,
-      COALESCE(tasks_coming_soon_mode, false) AS tasks_coming_soon_mode,
-      config_version,
-      updated_by,
-      updated_at
-  `;
-  return inserted[0];
+  return prisma.paymentGatewaySettings.upsert({
+    where: { id: PAYMENT_GATEWAY_SETTINGS_ID },
+    update: {},
+    create: {
+      id: PAYMENT_GATEWAY_SETTINGS_ID,
+      activePaymentGateway: "CASHFREE",
+      tasksComingSoonMode: false,
+      configVersion: 1,
+      updatedBy: "system-default",
+    },
+  });
 }
 
 export async function getPaymentGatewaySettings(): Promise<AdminPaymentGatewayConfig> {
   const row = await ensureDefaultGatewaySettings();
   return {
     id: row.id,
-    activePaymentGateway: row.active_payment_gateway,
-    cashfreeEnabled: row.active_payment_gateway === "CASHFREE",
-    tasksComingSoonMode: Boolean(row.tasks_coming_soon_mode),
-    configVersion: Number(row.config_version),
-    updatedAt: new Date(row.updated_at).toISOString(),
-    updatedBy: row.updated_by,
+    activePaymentGateway: row.activePaymentGateway,
+    cashfreeEnabled: row.activePaymentGateway === "CASHFREE",
+    tasksComingSoonMode: Boolean(row.tasksComingSoonMode),
+    configVersion: Number(row.configVersion),
+    updatedAt: row.updatedAt.toISOString(),
+    updatedBy: row.updatedBy,
     appVersion: getServerAppVersion(),
   };
 }
@@ -138,32 +102,28 @@ export async function updatePaymentGatewaySettings(input: {
   updatedBy: string;
 }): Promise<AdminPaymentGatewayConfig> {
   const updated = await runCycleTransaction(async (tx) => {
-    const rows = await tx.$queryRaw<Array<{ id: string }>>`
-      SELECT id FROM "PaymentGatewaySettings"
-      WHERE id = ${PAYMENT_GATEWAY_SETTINGS_ID}
-      FOR UPDATE
-    `;
+    const existing = await tx.paymentGatewaySettings.findUnique({
+      where: { id: PAYMENT_GATEWAY_SETTINGS_ID },
+    });
 
-    let saved: PaymentGatewaySettings;
-    if (rows.length === 0) {
-      saved = await tx.paymentGatewaySettings.create({
-        data: {
-          id: PAYMENT_GATEWAY_SETTINGS_ID,
-          activePaymentGateway: input.activePaymentGateway,
-          configVersion: 1,
-          updatedBy: input.updatedBy,
-        },
-      });
-    } else {
-      saved = await tx.paymentGatewaySettings.update({
-        where: { id: PAYMENT_GATEWAY_SETTINGS_ID },
-        data: {
-          activePaymentGateway: input.activePaymentGateway,
-          configVersion: { increment: 1 },
-          updatedBy: input.updatedBy,
-        },
-      });
-    }
+    const saved = existing
+      ? await tx.paymentGatewaySettings.update({
+          where: { id: PAYMENT_GATEWAY_SETTINGS_ID },
+          data: {
+            activePaymentGateway: input.activePaymentGateway,
+            configVersion: { increment: 1 },
+            updatedBy: input.updatedBy,
+          },
+        })
+      : await tx.paymentGatewaySettings.create({
+          data: {
+            id: PAYMENT_GATEWAY_SETTINGS_ID,
+            activePaymentGateway: input.activePaymentGateway,
+            tasksComingSoonMode: false,
+            configVersion: 1,
+            updatedBy: input.updatedBy,
+          },
+        });
 
     if (input.activePaymentGateway === "CASHFREE") {
       await reconcileCycleStateTx(tx, new Date(), true);
@@ -206,60 +166,30 @@ export async function updateTasksComingSoonMode(input: {
   updatedBy: string;
 }): Promise<TasksComingSoonConfig> {
   const updated = await runCycleTransaction(async (tx) => {
-    const rows = await tx.$queryRaw<Array<{ id: string }>>`
-      SELECT id FROM "PaymentGatewaySettings"
-      WHERE id = ${PAYMENT_GATEWAY_SETTINGS_ID}
-      FOR UPDATE
-    `;
+    const existing = await tx.paymentGatewaySettings.findUnique({
+      where: { id: PAYMENT_GATEWAY_SETTINGS_ID },
+    });
 
-    if (rows.length === 0) {
-      const created = await tx.$queryRaw<RawGatewaySettingsRow[]>`
-        INSERT INTO "PaymentGatewaySettings" (
-          id,
-          active_payment_gateway,
-          tasks_coming_soon_mode,
-          config_version,
-          updated_by,
-          created_at,
-          updated_at
-        )
-        VALUES (
-          ${PAYMENT_GATEWAY_SETTINGS_ID},
-          'CASHFREE'::"ActivePaymentGateway",
-          ${input.enabled},
-          1,
-          ${input.updatedBy},
-          NOW(),
-          NOW()
-        )
-        RETURNING
-          id,
-          active_payment_gateway,
-          COALESCE(tasks_coming_soon_mode, false) AS tasks_coming_soon_mode,
-          config_version,
-          updated_by,
-          updated_at
-      `;
-      return created[0];
+    if (!existing) {
+      return tx.paymentGatewaySettings.create({
+        data: {
+          id: PAYMENT_GATEWAY_SETTINGS_ID,
+          activePaymentGateway: "CASHFREE",
+          tasksComingSoonMode: input.enabled,
+          configVersion: 1,
+          updatedBy: input.updatedBy,
+        },
+      });
     }
 
-    const saved = await tx.$queryRaw<RawGatewaySettingsRow[]>`
-      UPDATE "PaymentGatewaySettings"
-      SET
-        tasks_coming_soon_mode = ${input.enabled},
-        config_version = config_version + 1,
-        updated_by = ${input.updatedBy},
-        updated_at = NOW()
-      WHERE id = ${PAYMENT_GATEWAY_SETTINGS_ID}
-      RETURNING
-        id,
-        active_payment_gateway,
-        COALESCE(tasks_coming_soon_mode, false) AS tasks_coming_soon_mode,
-        config_version,
-        updated_by,
-        updated_at
-    `;
-    return saved[0];
+    return tx.paymentGatewaySettings.update({
+      where: { id: PAYMENT_GATEWAY_SETTINGS_ID },
+      data: {
+        tasksComingSoonMode: input.enabled,
+        configVersion: { increment: 1 },
+        updatedBy: input.updatedBy,
+      },
+    });
   });
 
   for (const route of [
@@ -276,9 +206,9 @@ export async function updateTasksComingSoonMode(input: {
 
   return {
     id: updated.id,
-    tasksComingSoonMode: Boolean(updated.tasks_coming_soon_mode),
-    configVersion: Number(updated.config_version),
-    updatedAt: new Date(updated.updated_at).toISOString(),
-    updatedBy: updated.updated_by,
+    tasksComingSoonMode: Boolean(updated.tasksComingSoonMode),
+    configVersion: Number(updated.configVersion),
+    updatedAt: updated.updatedAt.toISOString(),
+    updatedBy: updated.updatedBy,
   };
 }

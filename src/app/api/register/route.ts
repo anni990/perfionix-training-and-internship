@@ -245,7 +245,7 @@ export async function POST(request: NextRequest) {
 
     // Prevent duplicate UPI Transaction ID / UTR
     if (normalizedUtr) {
-      const existingUtr = await prisma.payment.findUnique({
+      const existingUtr = await prisma.payment.findFirst({
         where: { upi_utr: normalizedUtr },
         select: { id: true },
       });

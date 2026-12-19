@@ -49,7 +49,7 @@ export async function POST(request: NextRequest) {
 
     // Idempotency check prevents duplicate creation on double-clicks or network retries
     if (clientRequestId) {
-      const existingByRequest = await prisma.assignment.findUnique({
+      const existingByRequest = await prisma.assignment.findFirst({
         where: { client_request_id: clientRequestId },
         include: {
           cycle: { select: { id: true, name: true, cycle_number: true } },

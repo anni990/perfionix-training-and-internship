@@ -15,7 +15,7 @@ import type {
   UsageSeverity,
 } from "@/lib/storage-usage";
 
-const DB_SYNC_INTERVAL_MS = 10 * 1000; // 10 seconds for live Postgres size sync
+const DB_SYNC_INTERVAL_MS = 10 * 1000; // 10 seconds for live MongoDB size sync
 
 function getSeverityStyles(severity: UsageSeverity) {
   switch (severity) {
@@ -182,9 +182,9 @@ export function StorageUsageOverview() {
 
   useAutoRefresh(handleAutoRefresh, DB_SYNC_INTERVAL_MS, true);
 
-  const pg = report?.postgres;
+  const mongo = report?.mongodb;
   const cld = report?.cloudinary;
-  const pgStyles = getSeverityStyles(pg?.severity ?? "unknown");
+  const mongoStyles = getSeverityStyles(mongo?.severity ?? "unknown");
   const cldStyles = getSeverityStyles(cld?.severity ?? "unknown");
 
   return (
@@ -205,8 +205,8 @@ export function StorageUsageOverview() {
               Storage Usage Overview
             </h2>
             <p className="text-xs text-slate-400">
-              Live PostgreSQL DB sync every 10s · External quota &amp; Cloudinary cache
-              refresh every 5 minutes or on manual Refresh.
+              Live MongoDB DB sync every 10s · Cloudinary cache refreshes every 5
+              minutes or on manual Refresh.
             </p>
           </div>
         </div>
@@ -245,7 +245,7 @@ export function StorageUsageOverview() {
         </div>
       ) : report ? (
         <div className="grid gap-6 lg:grid-cols-2">
-          {/* CARD 1: NEON POSTGRESQL DATABASE */}
+          {/* CARD 1: MONGODB DATABASE */}
           <article className="flex flex-col justify-between gap-4 rounded-2xl border border-white/10 bg-[#0e1118] p-6">
             <div className="space-y-4">
               <div className="flex flex-wrap items-start justify-between gap-3">
@@ -255,23 +255,23 @@ export function StorageUsageOverview() {
                   </div>
                   <div>
                     <h3 className="text-base font-bold text-white">
-                      Neon PostgreSQL Database
+                      MongoDB Database
                     </h3>
                     <p className="text-xs text-slate-400">
                       Database:{" "}
                       <span className="font-mono text-slate-200">
-                        {pg?.databaseName || "neondb"}
+                        {mongo?.databaseName || "perfionix_ai"}
                       </span>{" "}
-                      · Measured via <span className="font-mono">pg_database_size</span>
+                      · Measured via <span className="font-mono">dbStats</span>
                     </p>
                   </div>
                 </div>
 
-                {pg?.ok ? (
+                {mongo?.ok ? (
                   <span
-                    className={`rounded-full border px-2.5 py-0.5 text-xs font-semibold ${pgStyles.badgeClass}`}
+                    className={`rounded-full border px-2.5 py-0.5 text-xs font-semibold ${mongoStyles.badgeClass}`}
                   >
-                    {pgStyles.label}
+                    {mongoStyles.label}
                   </span>
                 ) : (
                   <span className="rounded-full border border-rose-500/40 bg-rose-500/15 px-2.5 py-0.5 text-xs font-semibold text-rose-300">
@@ -280,9 +280,9 @@ export function StorageUsageOverview() {
                 )}
               </div>
 
-              {!pg?.ok ? (
+              {!mongo?.ok ? (
                 <div className="rounded-xl border border-rose-500/35 bg-rose-950/30 p-4 text-xs text-rose-200">
-                  {pg?.error || "Unable to fetch Neon PostgreSQL metrics."}
+                  {mongo?.error || "Unable to fetch MongoDB database metrics."}
                 </div>
               ) : (
                 <>
@@ -291,35 +291,33 @@ export function StorageUsageOverview() {
                     <div className="flex items-center justify-between text-xs">
                       <span className="text-slate-400">
                         Consumed Capacity{" "}
-                        {pg.limitSource === "neon_api"
-                          ? "(Neon API Quota)"
-                          : pg.limitSource === "env"
-                            ? "(Configured Plan Limit)"
-                            : ""}
+                        {mongo.limitSource === "env"
+                          ? "(Configured Plan Limit)"
+                          : "(Local / Unbounded)"}
                       </span>
-                      <span className={`font-bold ${pgStyles.textClass}`}>
-                        {pg.usedPercent !== null
-                          ? `${pg.usedPercent.toFixed(2)}%`
-                          : "Limit Not Configured"}
+                      <span className={`font-bold ${mongoStyles.textClass}`}>
+                        {mongo.usedPercent !== null
+                          ? `${mongo.usedPercent.toFixed(2)}%`
+                          : "No Configured Limit"}
                       </span>
                     </div>
                     <div
                       role="progressbar"
-                      aria-valuenow={pg.usedPercent ?? 0}
+                      aria-valuenow={mongo.usedPercent ?? 0}
                       aria-valuemin={0}
                       aria-valuemax={100}
-                      aria-label="Neon PostgreSQL storage usage"
+                      aria-label="MongoDB storage usage"
                       className="h-3 w-full overflow-hidden rounded-full bg-[#090a0f] ring-1 ring-white/10"
                     >
                       <div
                         style={{
                           width: `${
-                            pg.usedPercent !== null
-                              ? Math.max(pg.usedPercent > 0 ? 2 : 0, Math.min(100, pg.usedPercent))
+                            mongo.usedPercent !== null
+                              ? Math.max(mongo.usedPercent > 0 ? 2 : 0, Math.min(100, mongo.usedPercent))
                               : 0
                           }%`,
                         }}
-                        className={`h-full rounded-full transition-all duration-700 ease-out ${pgStyles.barClass}`}
+                        className={`h-full rounded-full transition-all duration-700 ease-out ${mongoStyles.barClass}`}
                       />
                     </div>
                   </div>
@@ -329,46 +327,48 @@ export function StorageUsageOverview() {
                     <div className="rounded-xl border border-white/10 bg-[#090a0f] p-3">
                       <p className="text-[11px] text-slate-400">Used Storage</p>
                       <p className="mt-1 text-base font-bold text-white">
-                        {pg.usedFormatted}
+                        {mongo.usedFormatted}
+                      </p>
+                      <p className="mt-0.5 text-[10px] text-slate-400">
+                        Data: {mongo.dataSizeFormatted} · Index: {mongo.indexSizeFormatted}
                       </p>
                     </div>
                     <div className="rounded-xl border border-white/10 bg-[#090a0f] p-3">
-                      <p className="text-[11px] text-slate-400">Total Capacity</p>
+                      <p className="text-[11px] text-slate-400">Collections &amp; Docs</p>
                       <p className="mt-1 text-base font-bold text-slate-100">
-                        {pg.limitFormatted || "Not Set"}
+                        {mongo.collectionsCount.toLocaleString("en-IN")} /{" "}
+                        {mongo.documentsCount.toLocaleString("en-IN")}
+                      </p>
+                      <p className="mt-0.5 text-[10px] text-slate-400">
+                        Collections / Documents
                       </p>
                     </div>
                     <div className="rounded-xl border border-white/10 bg-[#090a0f] p-3">
-                      <p className="text-[11px] text-slate-400">Remaining</p>
-                      <p className="mt-1 text-base font-bold text-emerald-300">
-                        {pg.remainingFormatted || "—"}
+                      <p className="text-[11px] text-slate-400">
+                        {mongo.limitFormatted ? "Capacity / Remaining" : "Plan Limit"}
                       </p>
+                      <p className="mt-1 text-base font-bold text-emerald-300">
+                        {mongo.remainingFormatted || "Not Set"}
+                      </p>
+                      {mongo.limitFormatted ? (
+                        <p className="mt-0.5 text-[10px] text-slate-400">
+                          Limit: {mongo.limitFormatted}
+                        </p>
+                      ) : null}
                     </div>
                   </div>
 
-                  {pg.projectStorage?.syntheticStorageFormatted ? (
-                    <p className="text-[11px] text-slate-400">
-                      Neon Project Storage ({pg.projectStorage.projectName || "Project"}):{" "}
-                      <strong className="text-slate-200">
-                        {pg.projectStorage.syntheticStorageFormatted}
-                      </strong>{" "}
-                      (distinct from individual database logical size)
-                    </p>
-                  ) : null}
-
-                  {pg.limitSource === "unconfigured" ? (
+                  {mongo.limitSource === "unconfigured" ? (
                     <p className="rounded-xl border border-white/10 bg-[#090a0f] p-2.5 text-[11px] text-slate-400">
-                      Configure <span className="font-mono text-amber-300">NEON_STORAGE_LIMIT_MB</span>{" "}
-                      (e.g. <span className="font-mono">512</span> for Neon Free) or{" "}
-                      <span className="font-mono text-amber-300">NEON_API_KEY</span> +{" "}
-                      <span className="font-mono text-amber-300">NEON_PROJECT_ID</span> in your
-                      environment to compute percentage and remaining capacity.
+                      Running without a fixed quota. For hosted plans (e.g. MongoDB Atlas M0 512 MB), set{" "}
+                      <span className="font-mono text-amber-300">MONGODB_STORAGE_LIMIT_MB</span>{" "}
+                      in your environment to track percentage and remaining capacity.
                     </p>
                   ) : null}
 
                   <WarningBanner
-                    percent={pg.usedPercent}
-                    providerLabel="Neon PostgreSQL database"
+                    percent={mongo.usedPercent}
+                    providerLabel="MongoDB database"
                   />
                 </>
               )}

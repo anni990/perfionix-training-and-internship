@@ -82,7 +82,7 @@ export async function POST(request: NextRequest) {
         resolvedCheckoutId = pendingOrder.checkout_id;
         resolvedStudentId = undefined;
       } else {
-        const existingOrder = await prisma.payment.findUnique({
+        const existingOrder = await prisma.payment.findFirst({
           where: { cashfree_order_id: requestedOrderId },
           select: { student_id: true },
         });

@@ -1,11 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import { neonConfig } from "@neondatabase/serverless";
-import { PrismaNeon } from "@prisma/adapter-neon";
 import { Prisma, PrismaClient } from "@prisma/client";
-import ws from "ws";
-
-neonConfig.webSocketConstructor = ws;
 
 const globalForPrisma = globalThis as unknown as {
   prisma: PrismaClient | undefined;
@@ -127,20 +122,8 @@ function createPrismaClient(): { client: PrismaClient; schemaKey: string } {
       ? loadFreshPrismaClientConstructor()
       : { Ctor: PrismaClient, schemaKey: IMPORTED_SCHEMA_KEY };
 
-  const connectionString = process.env.DATABASE_URL;
-  if (!connectionString) {
-    return {
-      client: new Ctor({
-        log: process.env.NODE_ENV === "development" ? ["error", "warn"] : ["error"],
-      }),
-      schemaKey,
-    };
-  }
-
-  const adapter = new PrismaNeon({ connectionString });
   return {
     client: new Ctor({
-      adapter,
       log: process.env.NODE_ENV === "development" ? ["error", "warn"] : ["error"],
     }),
     schemaKey,

@@ -80,38 +80,33 @@ export async function releaseExpiredReservationsInCycle(
 export async function ensureAndLockLatestCycle(
   tx: Prisma.TransactionClient
 ): Promise<RegistrationCycle> {
-  let rows = await tx.$queryRaw<RegistrationCycle[]>`
-    SELECT id, cycle_number, name, max_limit, is_open, manually_closed, next_open_at, closed_at, created_at, updated_at
-    FROM "RegistrationCycle"
-    ORDER BY "cycle_number" DESC
-    LIMIT 1
-    FOR UPDATE
-  `;
+  const latest = await tx.registrationCycle.findFirst({
+    orderBy: { cycle_number: "desc" },
+  });
 
-  if (rows.length === 0) {
-    // Advisory transaction lock prevents simultaneous cold-start creation of Cycle 1
-    await tx.$executeRaw`SELECT pg_advisory_xact_lock(948271001)`;
-    rows = await tx.$queryRaw<RegistrationCycle[]>`
-      SELECT id, cycle_number, name, max_limit, is_open, manually_closed, next_open_at, closed_at, created_at, updated_at
-      FROM "RegistrationCycle"
-      ORDER BY "cycle_number" DESC
-      LIMIT 1
-      FOR UPDATE
-    `;
-    if (rows.length === 0) {
-      return tx.registrationCycle.create({
-        data: {
-          cycle_number: 1,
-          name: "Batch 01",
-          max_limit: DEFAULT_MAX_REGISTRATION_LIMIT,
-          is_open: true,
-          manually_closed: false,
-        },
-      });
-    }
+  if (latest) {
+    return latest;
   }
 
-  return rows[0];
+  try {
+    return await tx.registrationCycle.create({
+      data: {
+        cycle_number: 1,
+        name: "Batch 01",
+        max_limit: DEFAULT_MAX_REGISTRATION_LIMIT,
+        is_open: true,
+        manually_closed: false,
+      },
+    });
+  } catch {
+    const existing = await tx.registrationCycle.findFirst({
+      orderBy: { cycle_number: "desc" },
+    });
+    if (!existing) {
+      throw new Error("Failed to initialize registration cycle.");
+    }
+    return existing;
+  }
 }
 
 export async function countOccupiedSeatsInCycle(
@@ -126,86 +121,80 @@ export async function countOccupiedSeatsInCycle(
   activeHoldCount: number;
   occupiedCount: number;
 }> {
-  const [studentRows, checkoutRows] = await Promise.all([
-    tx.$queryRaw<
-      Array<{
-        confirmed_count: number;
-        reserved_count: number;
-        active_hold_count: number;
-      }>
-    >`
-      SELECT
-        COALESCE(
-          COUNT(*) FILTER (
-            WHERE s.registration_status::text = 'Confirmed'
-              OR (
-                s.registration_status::text <> 'Failed'
-                AND EXISTS (
-                  SELECT 1 FROM "Payment" p
-                  WHERE p.student_id = s.id
-                    AND p.verification_status::text = 'APPROVED'
-                )
-              )
-          ),
-          0
-        )::int AS confirmed_count,
-        COALESCE(
-          COUNT(*) FILTER (
-            WHERE s.registration_status::text = 'Pending'
-              AND NOT EXISTS (
-                SELECT 1 FROM "Payment" p
-                WHERE p.student_id = s.id
-                  AND p.verification_status::text = 'APPROVED'
-              )
-              AND (
-                (s.seat_reserved_until IS NOT NULL AND s.seat_reserved_until > ${now})
-                OR EXISTS (
-                  SELECT 1 FROM "Payment" p
-                  WHERE p.student_id = s.id
-                    AND (
-                      (p.payment_channel::text = 'MANUAL_QR' AND p.status::text = 'PENDING_VERIFICATION')
-                      OR (
-                        p.payment_channel::text = 'CASHFREE'
-                        AND p.status::text IN ('Success', 'SUCCESS')
-                        AND p.verification_status::text = 'PENDING'
-                        AND p.is_test_payment = false
-                      )
-                    )
-                )
-              )
-          ),
-          0
-        )::int AS reserved_count,
-        COALESCE(
-          COUNT(*) FILTER (
-            WHERE s.registration_status::text = 'Pending'
-              AND s.seat_reserved_until IS NOT NULL
-              AND s.seat_reserved_until > ${now}
-          ),
-          0
-        )::int AS active_hold_count
-      FROM "Student" s
-      WHERE s.cycle_id = ${cycleId}
-        AND (${excludeStudentId ?? null}::text IS NULL OR s.id <> ${excludeStudentId ?? null})
-    `,
-    tx.$queryRaw<Array<{ checkout_reserved_count: number }>>`
-      SELECT
-        COALESCE(COUNT(*), 0)::int AS checkout_reserved_count
-      FROM "PendingRegistrationCheckout" c
-      WHERE c.cycle_id = ${cycleId}
-        AND c.materialized_student_id IS NULL
-        AND c.status::text IN ('INITIATED', 'PROCESSING')
-        AND c.seat_reserved_until IS NOT NULL
-        AND c.seat_reserved_until > ${now}
-        AND (${excludeCheckoutId ?? null}::text IS NULL OR c.id <> ${excludeCheckoutId ?? null})
-    `,
+  const [students, checkoutHolds] = await Promise.all([
+    tx.student.findMany({
+      where: {
+        cycle_id: cycleId,
+        ...(excludeStudentId ? { id: { not: excludeStudentId } } : {}),
+      },
+      select: {
+        id: true,
+        registration_status: true,
+        seat_reserved_until: true,
+        payments: {
+          select: {
+            payment_channel: true,
+            status: true,
+            verification_status: true,
+            is_test_payment: true,
+          },
+        },
+      },
+    }),
+    tx.pendingRegistrationCheckout.count({
+      where: {
+        cycle_id: cycleId,
+        materialized_student_id: null,
+        status: { in: ["INITIATED", "PROCESSING"] },
+        seat_reserved_until: { gt: now },
+        ...(excludeCheckoutId ? { id: { not: excludeCheckoutId } } : {}),
+      },
+    }),
   ]);
 
-  const confirmedCount = Number(studentRows[0]?.confirmed_count ?? 0);
-  const checkoutHolds = Number(checkoutRows[0]?.checkout_reserved_count ?? 0);
-  const reservedCount = Number(studentRows[0]?.reserved_count ?? 0) + checkoutHolds;
-  const activeHoldCount =
-    Number(studentRows[0]?.active_hold_count ?? 0) + checkoutHolds;
+  let confirmedCount = 0;
+  let studentReservedCount = 0;
+  let studentActiveHoldCount = 0;
+
+  for (const s of students) {
+    const hasApprovedPayment = s.payments.some(
+      (p) => p.verification_status === "APPROVED"
+    );
+
+    if (
+      s.registration_status === "Confirmed" ||
+      (s.registration_status !== "Failed" && hasApprovedPayment)
+    ) {
+      confirmedCount += 1;
+      continue;
+    }
+
+    if (s.registration_status === "Pending") {
+      const hasActiveHold = Boolean(
+        s.seat_reserved_until && s.seat_reserved_until > now
+      );
+      if (hasActiveHold) {
+        studentActiveHoldCount += 1;
+      }
+
+      const hasPendingVerificationPayment = s.payments.some(
+        (p) =>
+          (p.payment_channel === "MANUAL_QR" &&
+            p.status === "PENDING_VERIFICATION") ||
+          (p.payment_channel === "CASHFREE" &&
+            (p.status === "Success" || p.status === "SUCCESS") &&
+            p.verification_status === "PENDING" &&
+            !p.is_test_payment)
+      );
+
+      if (!hasApprovedPayment && (hasActiveHold || hasPendingVerificationPayment)) {
+        studentReservedCount += 1;
+      }
+    }
+  }
+
+  const reservedCount = studentReservedCount + checkoutHolds;
+  const activeHoldCount = studentActiveHoldCount + checkoutHolds;
 
   return {
     confirmedCount,

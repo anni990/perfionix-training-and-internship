@@ -3,9 +3,8 @@ generator client {
 }
 
 datasource db {
-  provider  = "postgresql"
-  url       = env("DATABASE_URL")
-  directUrl = env("DATABASE_URL_UNPOOLED")
+  provider = "mongodb"
+  url      = env("DATABASE_URL")
 }
 
 enum RegistrationStatus {
@@ -75,7 +74,7 @@ enum CheckoutDraftStatus {
 }
 
 model RegistrationCycle {
-  id              String    @id @default(cuid())
+  id              String    @id @default(cuid()) @map("_id")
   cycle_number    Int       @unique
   name            String
   max_limit       Int       @default(10)
@@ -93,12 +92,11 @@ model RegistrationCycle {
   checkout_drafts    PendingRegistrationCheckout[]
 
   @@index([is_open])
-  @@index([cycle_number])
 }
 
 model Student {
-  id                       String             @id @default(cuid())
-  registration_id          String?            @unique
+  id                       String             @id @default(cuid()) @map("_id")
+  registration_id          String?
   student_name             String
   college_name             String
   branch                   String
@@ -107,8 +105,8 @@ model Student {
   password_hash            String?
   mobile                   String             @unique
   email                    String             @unique
-  linkedin_url             String?            @unique
-  github_url               String?            @unique
+  linkedin_url             String?
+  github_url               String?
   technical_skills         String[]
   resume_url               String?
   resume_filename          String?
@@ -128,16 +126,19 @@ model Student {
   doubts                   MentorDoubt[]
   notifications            NotificationEvent[]
   in_app_notifications     StudentNotification[]
-  checkout_draft           PendingRegistrationCheckout?
+  checkout_drafts          PendingRegistrationCheckout[]
   registration_id_mapping  StudentRegistrationIdMapping?
   contact_verifications    StudentContactVerification[]
 
+  @@index([registration_id])
+  @@index([linkedin_url])
+  @@index([github_url])
   @@index([cycle_id])
   @@index([cycle_id, registration_status, seat_reserved_until])
 }
 
 model PendingRegistrationCheckout {
-  id                      String                 @id @default(cuid())
+  id                      String                 @id @default(cuid()) @map("_id")
   cycle_id                String?
   student_name            String
   college_name            String
@@ -154,7 +155,7 @@ model PendingRegistrationCheckout {
   status                  CheckoutDraftStatus    @default(INITIATED)
   seat_reserved_until     DateTime?
   expires_at              DateTime
-  materialized_student_id String?                @unique
+  materialized_student_id String?
   created_at              DateTime               @default(now())
   updated_at              DateTime               @updatedAt
 
@@ -162,6 +163,7 @@ model PendingRegistrationCheckout {
   materialized_student    Student?               @relation(fields: [materialized_student_id], references: [id], onDelete: SetNull)
   orders                  PendingCashfreeOrder[]
 
+  @@index([materialized_student_id])
   @@index([email])
   @@index([mobile])
   @@index([status, expires_at])
@@ -169,12 +171,12 @@ model PendingRegistrationCheckout {
 }
 
 model PendingCashfreeOrder {
-  id                  String                      @id @default(cuid())
+  id                  String                      @id @default(cuid()) @map("_id")
   checkout_id         String
   cashfree_order_id   String                      @unique
-  cashfree_payment_id String?                     @unique
+  cashfree_payment_id String?
   payment_session_id  String
-  amount              Decimal                     @db.Decimal(10, 2)
+  amount              Float
   currency            String                      @default("INR")
   status              PaymentStatus               @default(Pending)
   is_test_payment     Boolean                     @default(false)
@@ -186,19 +188,20 @@ model PendingCashfreeOrder {
 
   checkout            PendingRegistrationCheckout @relation(fields: [checkout_id], references: [id], onDelete: Cascade)
 
+  @@index([cashfree_payment_id])
   @@index([checkout_id])
   @@index([status])
 }
 
 model Payment {
-  id                  String         @id @default(cuid())
+  id                  String         @id @default(cuid()) @map("_id")
   student_id          String
   payment_channel     PaymentChannel @default(CASHFREE)
-  cashfree_order_id   String?        @unique
-  cashfree_payment_id String?        @unique
-  upi_utr             String?        @unique
+  cashfree_order_id   String?
+  cashfree_payment_id String?
+  upi_utr             String?
   payment_session_id  String?
-  amount              Decimal        @db.Decimal(10, 2)
+  amount              Float
   currency            String         @default("INR")
   status              PaymentStatus             @default(Pending)
   verification_status PaymentVerificationStatus @default(PENDING)
@@ -221,6 +224,9 @@ model Payment {
   verification_logs       PaymentVerificationLog[]
   notifications           NotificationEvent[]
 
+  @@index([cashfree_order_id])
+  @@index([cashfree_payment_id])
+  @@index([upi_utr])
   @@index([status])
   @@index([verification_status])
   @@index([payment_channel])
@@ -231,7 +237,7 @@ model Payment {
 }
 
 model StudentSession {
-  id           String    @id @default(cuid())
+  id           String    @id @default(cuid()) @map("_id")
   student_id   String
   token_hash   String    @unique
   remember_me  Boolean   @default(false)
@@ -247,7 +253,7 @@ model StudentSession {
 }
 
 model PaymentVerificationLog {
-  id              String                     @id @default(cuid())
+  id              String                     @id @default(cuid()) @map("_id")
   payment_id      String
   student_id      String
   action          String
@@ -265,7 +271,7 @@ model PaymentVerificationLog {
 }
 
 model TrainingModule {
-  id          String       @id @default(cuid())
+  id          String       @id @default(cuid()) @map("_id")
   name        String       @unique
   description String       @default("")
   details     String       @default("")
@@ -280,10 +286,10 @@ model TrainingModule {
 }
 
 model Assignment {
-  id                String                 @id @default(cuid())
+  id                String                 @id @default(cuid()) @map("_id")
   cycle_id          String?
   module_id         String?
-  client_request_id String?                @unique
+  client_request_id String?
   title             String
   description       String
   module_name       String
@@ -298,12 +304,13 @@ model Assignment {
   updated_at        DateTime               @updatedAt
 
   cycle             RegistrationCycle?     @relation(fields: [cycle_id], references: [id], onDelete: SetNull)
-  module            TrainingModule?        @relation(fields: [module_id], references: [id], onDelete: Restrict)
+  module            TrainingModule?        @relation(fields: [module_id], references: [id], onDelete: NoAction)
   submissions       AssignmentSubmission[]
   doubts            MentorDoubt[]
   attachments       AssignmentAttachment[]
   notifications     StudentNotification[]
 
+  @@index([client_request_id])
   @@index([cycle_id, is_published])
   @@index([is_archived, is_published, published_at])
   @@index([module_id])
@@ -311,7 +318,7 @@ model Assignment {
 }
 
 model AssignmentAttachment {
-  id                   String      @id @default(cuid())
+  id                   String      @id @default(cuid()) @map("_id")
   assignment_id        String?
   display_name         String
   description          String      @default("")
@@ -333,7 +340,7 @@ model AssignmentAttachment {
 }
 
 model AssignmentSubmission {
-  id            String                 @id @default(cuid())
+  id            String                 @id @default(cuid()) @map("_id")
   assignment_id String
   student_id    String
   github_url    String
@@ -357,7 +364,7 @@ model AssignmentSubmission {
 }
 
 model MentorDoubt {
-  id             String                @id @default(cuid())
+  id             String                @id @default(cuid()) @map("_id")
   student_id     String
   cycle_id       String?
   assignment_id  String?
@@ -383,7 +390,7 @@ model MentorDoubt {
 }
 
 model DoubtReply {
-  id          String      @id @default(cuid())
+  id          String      @id @default(cuid()) @map("_id")
   doubt_id    String
   author_role String
   author_name String
@@ -396,7 +403,7 @@ model DoubtReply {
 }
 
 model TrainingMeeting {
-  id                String                @id @default(cuid())
+  id                String                @id @default(cuid()) @map("_id")
   cycle_id          String?
   module_id         String?
   module_name       String                @default("")
@@ -414,7 +421,7 @@ model TrainingMeeting {
   completed_at      DateTime?
   is_cancelled      Boolean               @default(false)
   cancelled_at      DateTime?
-  client_request_id String?               @unique
+  client_request_id String?
   created_by        String
   created_at        DateTime              @default(now())
   updated_at        DateTime              @updatedAt
@@ -423,13 +430,14 @@ model TrainingMeeting {
   module        TrainingModule?       @relation(fields: [module_id], references: [id], onDelete: SetNull)
   notifications StudentNotification[]
 
+  @@index([client_request_id])
   @@index([cycle_id, starts_at])
   @@index([module_id])
   @@index([is_active, starts_at])
 }
 
 model NotificationEvent {
-  id              String                     @id @default(cuid())
+  id              String                     @id @default(cuid()) @map("_id")
   student_id      String
   payment_id      String?
   event_type      NotificationEventType
@@ -449,13 +457,13 @@ model NotificationEvent {
 }
 
 model Admin {
-  id            String @id @default(cuid())
+  id            String @id @default(cuid()) @map("_id")
   email         String @unique
   password_hash String
 }
 
 model PaymentGatewaySettings {
-  id                   String               @id @default("default")
+  id                   String               @id @default("default") @map("_id")
   activePaymentGateway ActivePaymentGateway @default(CASHFREE) @map("active_payment_gateway")
   tasksComingSoonMode  Boolean              @default(false) @map("tasks_coming_soon_mode")
   configVersion        Int                  @default(1) @map("config_version")
@@ -480,7 +488,7 @@ enum StudentNotificationType {
 }
 
 model StudentNotification {
-  id              String                  @id @default(cuid())
+  id              String                  @id @default(cuid()) @map("_id")
   student_id      String
   assignment_id   String?
   meeting_id      String?
@@ -506,13 +514,13 @@ model StudentNotification {
 }
 
 model RegistrationIdSequence {
-  id          String   @id @default("default")
+  id          String   @id @default("default") @map("_id")
   next_number Int      @default(1)
   updated_at  DateTime @updatedAt
 }
 
 model StudentRegistrationIdMapping {
-  id                  String   @id @default(cuid())
+  id                  String   @id @default(cuid()) @map("_id")
   student_id          String   @unique
   old_registration_id String
   new_registration_id String   @unique
@@ -524,7 +532,7 @@ model StudentRegistrationIdMapping {
 }
 
 model StudentContactVerification {
-  id           String    @id @default(cuid())
+  id           String    @id @default(cuid()) @map("_id")
   student_id   String
   target_type  String
   target_value String
@@ -540,7 +548,7 @@ model StudentContactVerification {
 }
 
 model AdminNotification {
-  id              String    @id @default(cuid())
+  id              String    @id @default(cuid()) @map("_id")
   type            String    @default("SUBMISSION_RECEIVED")
   title           String
   message         String

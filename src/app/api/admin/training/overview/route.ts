@@ -125,27 +125,7 @@ export async function GET(request: NextRequest) {
     ]);
 
     const studentRegistrationIdMap = new Map<string, string | null>();
-    if (
-      !hasStudentRegistrationIdField &&
-      (submissions.length > 0 || doubts.length > 0)
-    ) {
-      const rawRegIds = await prisma.$queryRaw<
-        Array<{ id: string; registration_id: string | null }>
-      >`SELECT "id", "registration_id" FROM "Student"`;
-      for (const row of rawRegIds) {
-        studentRegistrationIdMap.set(row.id, row.registration_id ?? null);
-      }
-    }
-
     const resolvedByMap = new Map<string, string | null>();
-    if (!hasResolvedByField && doubts.some((d) => d.status === "RESOLVED")) {
-      const rawResolved = await prisma.$queryRaw<
-        Array<{ id: string; resolved_by: string | null }>
-      >`SELECT "id", "resolved_by" FROM "MentorDoubt" WHERE "status" = 'RESOLVED'`;
-      for (const row of rawResolved) {
-        resolvedByMap.set(row.id, row.resolved_by ?? null);
-      }
-    }
 
     return NextResponse.json(
       {

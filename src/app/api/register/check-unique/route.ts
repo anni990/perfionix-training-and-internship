@@ -23,7 +23,7 @@ export async function POST(request: NextRequest) {
       typeof body?.upi_utr === "string" ? normalizeUpiUtr(body.upi_utr) : null;
 
     if (utr) {
-      const existingUtr = await prisma.payment.findUnique({
+      const existingUtr = await prisma.payment.findFirst({
         where: { upi_utr: utr },
         select: { id: true },
       });

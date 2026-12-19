@@ -125,21 +125,6 @@ export async function GET(request: NextRequest) {
       string,
       { registration_id: string | null; profile_image_url: string | null }
     >();
-    if (!hasRegIdField) {
-      const rows = await prisma.$queryRaw<
-        Array<{
-          id: string;
-          registration_id: string | null;
-          profile_image_url: string | null;
-        }>
-      >`SELECT "id", "registration_id", "profile_image_url" FROM "Student"`;
-      for (const r of rows) {
-        regIdMap.set(r.id, {
-          registration_id: r.registration_id ?? null,
-          profile_image_url: r.profile_image_url ?? null,
-        });
-      }
-    }
 
     const resolveStudentMeta = (s: {
       id: string;

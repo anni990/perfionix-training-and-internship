@@ -32,7 +32,7 @@ export interface ReconcileInput {
 
 export async function reconcileCashfreePaymentInDb(input: ReconcileInput) {
   return runCycleTransaction(async (tx) => {
-    const existing = await tx.payment.findUnique({
+    const existing = await tx.payment.findFirst({
       where: { cashfree_order_id: input.orderId },
       include: { student: true },
     });
@@ -275,13 +275,6 @@ export async function reconcileCashfreePaymentInDb(input: ReconcileInput) {
       return { found: false as const };
     }
 
-    // Row-lock parent draft to serialize simultaneous webhook + verify callbacks
-    await tx.$queryRaw`
-      SELECT id FROM "PendingRegistrationCheckout"
-      WHERE id = ${pendingOrder.checkout_id}
-      FOR UPDATE
-    `;
-
     const order = await tx.pendingCashfreeOrder.findUnique({
       where: { id: pendingOrder.id },
       include: { checkout: true },
@@ -299,7 +292,7 @@ export async function reconcileCashfreePaymentInDb(input: ReconcileInput) {
       isConfirmedPaymentStatus(order.status) &&
       checkout.materialized_student_id
     ) {
-      const existingPermanent = await tx.payment.findUnique({
+      const existingPermanent = await tx.payment.findFirst({
         where: { cashfree_order_id: order.cashfree_order_id },
         include: { student: true },
       });
@@ -416,32 +409,39 @@ export async function reconcileCashfreePaymentInDb(input: ReconcileInput) {
         }
       }
 
-      const permanentPayment = await tx.payment.upsert({
+      const existingPermanentPayment = await tx.payment.findFirst({
         where: { cashfree_order_id: updatedOrder.cashfree_order_id },
-        update: {
-          status: "Success",
-          cashfree_payment_id:
-            updatedOrder.cashfree_payment_id || input.cashfreePaymentId,
-          payment_method: updatedOrder.payment_method,
-          failure_reason: null,
-          completed_at: updatedOrder.completed_at ?? completedAt,
-        },
-        create: {
-          student_id: student.id,
-          payment_channel: "CASHFREE",
-          cashfree_order_id: updatedOrder.cashfree_order_id,
-          cashfree_payment_id: updatedOrder.cashfree_payment_id,
-          payment_session_id: updatedOrder.payment_session_id,
-          amount: updatedOrder.amount,
-          currency: updatedOrder.currency,
-          status: "Success",
-          verification_status: "PENDING",
-          is_test_payment: updatedOrder.is_test_payment,
-          payment_method: updatedOrder.payment_method,
-          completed_at: updatedOrder.completed_at ?? completedAt,
-          created_at: updatedOrder.created_at,
-        },
       });
+
+      const permanentPayment = existingPermanentPayment
+        ? await tx.payment.update({
+            where: { id: existingPermanentPayment.id },
+            data: {
+              status: "Success",
+              cashfree_payment_id:
+                updatedOrder.cashfree_payment_id || input.cashfreePaymentId,
+              payment_method: updatedOrder.payment_method,
+              failure_reason: null,
+              completed_at: updatedOrder.completed_at ?? completedAt,
+            },
+          })
+        : await tx.payment.create({
+            data: {
+              student_id: student.id,
+              payment_channel: "CASHFREE",
+              cashfree_order_id: updatedOrder.cashfree_order_id,
+              cashfree_payment_id: updatedOrder.cashfree_payment_id,
+              payment_session_id: updatedOrder.payment_session_id,
+              amount: updatedOrder.amount,
+              currency: updatedOrder.currency,
+              status: "Success",
+              verification_status: "PENDING",
+              is_test_payment: updatedOrder.is_test_payment,
+              payment_method: updatedOrder.payment_method,
+              completed_at: updatedOrder.completed_at ?? completedAt,
+              created_at: updatedOrder.created_at,
+            },
+          });
 
       await tx.pendingRegistrationCheckout.update({
         where: { id: checkout.id },
@@ -518,7 +518,7 @@ export async function reconcileCashfreePaymentInDb(input: ReconcileInput) {
         isConfirmedPaymentStatus(order.status) ||
         checkout.materialized_student_id
       ) {
-        const permanent = await tx.payment.findUnique({
+        const permanent = await tx.payment.findFirst({
           where: { cashfree_order_id: order.cashfree_order_id },
           include: { student: true },
         });
@@ -610,7 +610,7 @@ function pickLatestAttempt(
 }
 
 export async function verifyOrderWithCashfree(orderId: string) {
-  const existingPermanent = await prisma.payment.findUnique({
+  const existingPermanent = await prisma.payment.findFirst({
     where: { cashfree_order_id: orderId },
     include: { student: true },
   });

@@ -191,26 +191,7 @@ export async function GET() {
           ) / 10
         : null;
 
-    const hasResolvedByField = Boolean(
-      (
-        Prisma as unknown as {
-          MentorDoubtScalarFieldEnum?: Record<string, string>;
-        }
-      ).MentorDoubtScalarFieldEnum?.resolved_by
-    );
     const resolvedByMap = new Map<string, string | null>();
-    if (!hasResolvedByField && doubts.some((d) => d.status === "RESOLVED")) {
-      const rawResolved = await prisma.$queryRaw<
-        Array<{ id: string; resolved_by: string | null }>
-      >`
-        SELECT "id", "resolved_by"
-        FROM "MentorDoubt"
-        WHERE "student_id" = ${ctx.student.id} AND "status" = 'RESOLVED'
-      `;
-      for (const row of rawResolved) {
-        resolvedByMap.set(row.id, row.resolved_by ?? null);
-      }
-    }
 
     const serializedDoubts = doubts.map((d) => ({
       id: d.id,

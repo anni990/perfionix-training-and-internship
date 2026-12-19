@@ -10,7 +10,7 @@ export default function AdminStoragePage() {
           Storage Usage Overview
         </h1>
         <p className="mt-1 text-sm text-slate-400">
-          Monitor live Neon PostgreSQL database storage and Cloudinary cloud
+          Monitor live MongoDB database storage and Cloudinary cloud
           storage capacity across your Perfionix AI infrastructure.
         </p>
       </div>

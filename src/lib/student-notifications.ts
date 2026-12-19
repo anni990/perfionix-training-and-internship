@@ -115,19 +115,25 @@ export async function notifyEligibleStudentsForAssignment(params: {
 
   const { title, message } = buildAssignmentNotificationContent(assignment, type);
 
-  const result = await prisma.studentNotification.createMany({
-    data: studentIds.map((studentId) => ({
-      student_id: studentId,
-      assignment_id: assignment.id,
-      type,
-      title,
-      message,
-      idempotency_key: `${type}:${assignment.id}:${eventKey}:${studentId}`,
-    })),
-    skipDuplicates: true,
-  });
+  await Promise.all(
+    studentIds.map((studentId) => {
+      const idempotencyKey = `${type}:${assignment.id}:${eventKey}:${studentId}`;
+      return prisma.studentNotification.upsert({
+        where: { idempotency_key: idempotencyKey },
+        update: {},
+        create: {
+          student_id: studentId,
+          assignment_id: assignment.id,
+          type,
+          title,
+          message,
+          idempotency_key: idempotencyKey,
+        },
+      });
+    })
+  );
 
-  return result.count;
+  return studentIds.length;
 }
 
 export async function notifyPublishedAssignmentResourcesUpdated(
@@ -168,18 +174,18 @@ export async function notifyStudentSubmissionSuccess(params: {
 }): Promise<void> {
   const { studentId, assignmentId, assignmentTitle, submissionKey } = params;
 
-  await prisma.studentNotification.createMany({
-    data: [
-      {
-        student_id: studentId,
-        assignment_id: assignmentId,
-        type: "ASSIGNMENT_SUBMISSION_SUCCESS",
-        title: "Assignment Submitted Successfully",
-        message: `Your submission for ${assignmentTitle} has been received successfully.`,
-        idempotency_key: `SUB:${assignmentId}:${studentId}:${submissionKey}`,
-      },
-    ],
-    skipDuplicates: true,
+  const idempotencyKey = `SUB:${assignmentId}:${studentId}:${submissionKey}`;
+  await prisma.studentNotification.upsert({
+    where: { idempotency_key: idempotencyKey },
+    update: {},
+    create: {
+      student_id: studentId,
+      assignment_id: assignmentId,
+      type: "ASSIGNMENT_SUBMISSION_SUCCESS",
+      title: "Assignment Submitted Successfully",
+      message: `Your submission for ${assignmentTitle} has been received successfully.`,
+      idempotency_key: idempotencyKey,
+    },
   });
 }
 
@@ -223,57 +229,18 @@ export async function notifyStudentAssignmentEvaluated(params: {
 
   const idempotencyKey = `EVAL:${assignmentId}:${studentId}:${evaluationKey}`;
 
-  const hasEvalEnum = Boolean(
-    (
-      Prisma as unknown as {
-        StudentNotificationType?: Record<string, string>;
-      }
-    ).StudentNotificationType?.ASSIGNMENT_EVALUATED
-  );
-
-  if (hasEvalEnum) {
-    await prisma.studentNotification.createMany({
-      data: [
-        {
-          student_id: studentId,
-          assignment_id: assignmentId,
-          type: "ASSIGNMENT_EVALUATED",
-          title,
-          message,
-          idempotency_key: idempotencyKey,
-        },
-      ],
-      skipDuplicates: true,
-    });
-    return;
-  }
-
-  const notifId = `cl${crypto.randomBytes(11).toString("hex")}`;
-  await prisma.$executeRaw`
-    INSERT INTO "StudentNotification" (
-      "id",
-      "student_id",
-      "assignment_id",
-      "type",
-      "title",
-      "message",
-      "idempotency_key",
-      "is_read",
-      "created_at"
-    )
-    VALUES (
-      ${notifId},
-      ${studentId},
-      ${assignmentId},
-      'ASSIGNMENT_EVALUATED'::"StudentNotificationType",
-      ${title},
-      ${message},
-      ${idempotencyKey},
-      false,
-      NOW()
-    )
-    ON CONFLICT ("idempotency_key") DO NOTHING
-  `;
+  await prisma.studentNotification.upsert({
+    where: { idempotency_key: idempotencyKey },
+    update: {},
+    create: {
+      student_id: studentId,
+      assignment_id: assignmentId,
+      type: "ASSIGNMENT_EVALUATED",
+      title,
+      message,
+      idempotency_key: idempotencyKey,
+    },
+  });
 }
 
 export interface MeetingNotificationTarget {
@@ -343,19 +310,25 @@ export async function notifyEligibleStudentsForMeeting(params: {
 
   const { title, message } = buildMeetingNotificationContent(meeting, type);
 
-  const result = await prisma.studentNotification.createMany({
-    data: studentIds.map((studentId) => ({
-      student_id: studentId,
-      meeting_id: meeting.id,
-      type,
-      title,
-      message,
-      idempotency_key: `${type}:${meeting.id}:${eventKey}:${studentId}`,
-    })),
-    skipDuplicates: true,
-  });
+  await Promise.all(
+    studentIds.map((studentId) => {
+      const idempotencyKey = `${type}:${meeting.id}:${eventKey}:${studentId}`;
+      return prisma.studentNotification.upsert({
+        where: { idempotency_key: idempotencyKey },
+        update: {},
+        create: {
+          student_id: studentId,
+          meeting_id: meeting.id,
+          type,
+          title,
+          message,
+          idempotency_key: idempotencyKey,
+        },
+      });
+    })
+  );
 
-  return result.count;
+  return studentIds.length;
 }
 
 async function insertDoubtNotificationSafe(params: {
@@ -367,65 +340,18 @@ async function insertDoubtNotificationSafe(params: {
   idempotencyKey: string;
 }): Promise<void> {
   const { studentId, doubtId, type, title, message, idempotencyKey } = params;
-  const hasDoubtField = Boolean(
-    (
-      Prisma as unknown as {
-        StudentNotificationScalarFieldEnum?: Record<string, string>;
-      }
-    ).StudentNotificationScalarFieldEnum?.doubt_id
-  );
-  const hasDoubtEnum = Boolean(
-    (
-      Prisma as unknown as {
-        StudentNotificationType?: Record<string, string>;
-      }
-    ).StudentNotificationType?.[type]
-  );
-
-  if (hasDoubtField && hasDoubtEnum) {
-    await prisma.studentNotification.createMany({
-      data: [
-        {
-          student_id: studentId,
-          doubt_id: doubtId,
-          type,
-          title,
-          message,
-          idempotency_key: idempotencyKey,
-        },
-      ],
-      skipDuplicates: true,
-    });
-    return;
-  }
-
-  // Fallback for long-lived `next dev` processes holding pre-migration @prisma/client in require.cache
-  const notifId = `cl${crypto.randomBytes(11).toString("hex")}`;
-  await prisma.$executeRaw`
-    INSERT INTO "StudentNotification" (
-      "id",
-      "student_id",
-      "doubt_id",
-      "type",
-      "title",
-      "message",
-      "idempotency_key",
-      "is_read",
-      "created_at"
-    )
-    VALUES (
-      ${notifId},
-      ${studentId},
-      ${doubtId},
-      ${type}::"StudentNotificationType",
-      ${title},
-      ${message},
-      ${idempotencyKey},
-      false,
-      NOW()
-    )
-    ON CONFLICT ("idempotency_key") DO NOTHING
-  `;
+  await prisma.studentNotification.upsert({
+    where: { idempotency_key: idempotencyKey },
+    update: {},
+    create: {
+      student_id: studentId,
+      doubt_id: doubtId,
+      type,
+      title,
+      message,
+      idempotency_key: idempotencyKey,
+    },
+  });
 }
 
 export async function notifyStudentDoubtReply(params: {
@@ -471,89 +397,20 @@ export async function listStudentNotificationsSafe(
   notifications: ReturnType<typeof serializeStudentNotification>[];
   unreadCount: number;
 }> {
-  const enumObj = (
-    Prisma as unknown as {
-      StudentNotificationType?: Record<string, string>;
-    }
-  ).StudentNotificationType;
-  const hasAllEnums =
-    Boolean(enumObj?.DOUBT_RESOLVED) &&
-    Boolean(enumObj?.ASSIGNMENT_EVALUATED) &&
-    Boolean(
-      (
-        Prisma as unknown as {
-          StudentNotificationScalarFieldEnum?: Record<string, string>;
-        }
-      ).StudentNotificationScalarFieldEnum?.doubt_id
-    );
-
-  if (hasAllEnums) {
-    const [rows, unreadCount] = await Promise.all([
-      prisma.studentNotification.findMany({
-        where: { student_id: studentId },
-        orderBy: [{ created_at: "desc" }, { id: "desc" }],
-        take: limit,
-      }),
-      prisma.studentNotification.count({
-        where: { student_id: studentId, is_read: false },
-      }),
-    ]);
-
-    return {
-      notifications: rows.map(serializeStudentNotification),
-      unreadCount,
-    };
-  }
-
-  // Fallback for un-restarted `next dev` processes holding older @prisma/client enums
-  const [rawRows, countRows] = await Promise.all([
-    prisma.$queryRaw<
-      Array<{
-        id: string;
-        student_id: string;
-        assignment_id: string | null;
-        meeting_id: string | null;
-        doubt_id: string | null;
-        type: string;
-        title: string;
-        message: string;
-        is_read: boolean;
-        read_at: Date | null;
-        created_at: Date;
-      }>
-    >`
-      SELECT
-        "id",
-        "student_id",
-        "assignment_id",
-        "meeting_id",
-        "doubt_id",
-        "type"::text AS "type",
-        "title",
-        "message",
-        "is_read",
-        "read_at",
-        "created_at"
-      FROM "StudentNotification"
-      WHERE "student_id" = ${studentId}
-      ORDER BY "created_at" DESC, "id" DESC
-      LIMIT ${limit}
-    `,
-    prisma.$queryRaw<Array<{ cnt: number }>>`
-      SELECT COUNT(*)::int AS "cnt"
-      FROM "StudentNotification"
-      WHERE "student_id" = ${studentId} AND "is_read" = false
-    `,
+  const [rows, unreadCount] = await Promise.all([
+    prisma.studentNotification.findMany({
+      where: { student_id: studentId },
+      orderBy: [{ created_at: "desc" }, { id: "desc" }],
+      take: limit,
+    }),
+    prisma.studentNotification.count({
+      where: { student_id: studentId, is_read: false },
+    }),
   ]);
 
   return {
-    notifications: rawRows.map((row) =>
-      serializeStudentNotification({
-        ...row,
-        type: row.type as StudentNotificationType,
-      })
-    ),
-    unreadCount: Number(countRows[0]?.cnt ?? 0),
+    notifications: rows.map(serializeStudentNotification),
+    unreadCount,
   };
 }
 

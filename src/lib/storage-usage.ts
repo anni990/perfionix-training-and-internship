@@ -3,25 +3,27 @@ import { prisma } from "@/lib/prisma";
 
 export type UsageSeverity = "normal" | "moderate" | "high" | "critical" | "unknown";
 
-export interface PostgresUsageMetrics {
+export interface MongoUsageMetrics {
   ok: boolean;
   error?: string;
   databaseName: string;
+  collectionsCount: number;
+  documentsCount: number;
+  dataSizeBytes: number;
+  dataSizeFormatted: string;
+  storageSizeBytes: number;
+  storageSizeFormatted: string;
+  indexSizeBytes: number;
+  indexSizeFormatted: string;
   usedBytes: number;
   usedFormatted: string;
   limitBytes: number | null;
   limitFormatted: string | null;
-  limitSource: "neon_api" | "env" | "unconfigured";
+  limitSource: "env" | "unconfigured";
   remainingBytes: number | null;
   remainingFormatted: string | null;
   usedPercent: number | null;
   severity: UsageSeverity;
-  projectStorage?: {
-    projectName?: string;
-    syntheticStorageBytes?: number | null;
-    syntheticStorageFormatted?: string | null;
-    planName?: string | null;
-  } | null;
   fetchedAt: string;
 }
 
@@ -51,18 +53,11 @@ export interface CloudinaryUsageMetrics {
 }
 
 export interface StorageUsageReport {
-  postgres: PostgresUsageMetrics;
+  mongodb: MongoUsageMetrics;
   cloudinary: CloudinaryUsageMetrics;
   cached: boolean;
   cacheTtlSeconds: number;
   updatedAt: string;
-}
-
-interface NeonQuotaSnapshot {
-  limitBytes: number | null;
-  syntheticStorageBytes: number | null;
-  projectName?: string;
-  planName?: string | null;
 }
 
 const CACHE_TTL_MS = 5 * 60 * 1000; // 5 minutes
@@ -70,10 +65,6 @@ const CACHE_TTL_MS = 5 * 60 * 1000; // 5 minutes
 const globalForStorageCache = globalThis as unknown as {
   perfionixCloudinaryCache?: {
     metrics: CloudinaryUsageMetrics;
-    expiresAt: number;
-  };
-  perfionixNeonQuotaCache?: {
-    quota: NeonQuotaSnapshot;
     expiresAt: number;
   };
 };
@@ -103,14 +94,14 @@ function parsePositiveEnvNumber(raw: string | undefined): number | null {
   return num;
 }
 
-function getEnvNeonLimitBytes(): number | null {
-  const bytesVal = parsePositiveEnvNumber(process.env.NEON_STORAGE_LIMIT_BYTES);
+function getEnvMongoLimitBytes(): number | null {
+  const bytesVal = parsePositiveEnvNumber(process.env.MONGODB_STORAGE_LIMIT_BYTES);
   if (bytesVal) return Math.round(bytesVal);
 
-  const mbVal = parsePositiveEnvNumber(process.env.NEON_STORAGE_LIMIT_MB);
+  const mbVal = parsePositiveEnvNumber(process.env.MONGODB_STORAGE_LIMIT_MB);
   if (mbVal) return Math.round(mbVal * 1024 * 1024);
 
-  const gbVal = parsePositiveEnvNumber(process.env.NEON_STORAGE_LIMIT_GB);
+  const gbVal = parsePositiveEnvNumber(process.env.MONGODB_STORAGE_LIMIT_GB);
   if (gbVal) return Math.round(gbVal * 1024 * 1024 * 1024);
 
   return null;
@@ -129,91 +120,35 @@ function getEnvCloudinaryLimitBytes(): number | null {
   return null;
 }
 
-async function fetchNeonManagementQuota(
-  forceRefresh = false
-): Promise<NeonQuotaSnapshot | null> {
-  const apiKey = process.env.NEON_API_KEY?.trim();
-  const projectId = process.env.NEON_PROJECT_ID?.trim();
-  if (!apiKey || !projectId) return null;
-
-  const nowMs = Date.now();
-  const cachedQuota = globalForStorageCache.perfionixNeonQuotaCache;
-  if (!forceRefresh && cachedQuota && cachedQuota.expiresAt > nowMs) {
-    return cachedQuota.quota;
-  }
-
-  try {
-    const res = await fetch(
-      `https://console.neon.tech/api/v2/projects/${encodeURIComponent(projectId)}`,
-      {
-        headers: {
-          Authorization: `Bearer ${apiKey}`,
-          Accept: "application/json",
-        },
-        cache: "no-store",
-        signal: AbortSignal.timeout(8000),
-      }
-    );
-    if (!res.ok) return null;
-    const data = await res.json();
-    const project = data?.project;
-    if (!project) return null;
-
-    const settingsQuotaBytes =
-      typeof project.settings?.quota?.logical_size_bytes === "number"
-        ? project.settings.quota.logical_size_bytes
-        : typeof project.branch_logical_size_limit === "number"
-          ? project.branch_logical_size_limit * 1024 * 1024
-          : null;
-
-    const syntheticStorageBytes =
-      typeof project.synthetic_storage_size === "number"
-        ? project.synthetic_storage_size
-        : null;
-
-    const quota: NeonQuotaSnapshot = {
-      limitBytes:
-        settingsQuotaBytes && settingsQuotaBytes > 0 ? settingsQuotaBytes : null,
-      syntheticStorageBytes,
-      projectName: typeof project.name === "string" ? project.name : undefined,
-      planName: typeof project.platform_id === "string" ? project.platform_id : null,
-    };
-    globalForStorageCache.perfionixNeonQuotaCache = {
-      quota,
-      expiresAt: Date.now() + CACHE_TTL_MS,
-    };
-    return quota;
-  } catch {
-    return null;
-  }
-}
-
-async function fetchPostgresUsage(forceRefresh = false): Promise<PostgresUsageMetrics> {
+async function fetchMongoUsage(): Promise<MongoUsageMetrics> {
   const fetchedAt = new Date().toISOString();
 
   try {
-    const [dbRows, neonQuota] = await Promise.all([
-      prisma.$queryRaw<Array<{ db_name: string; db_bytes: bigint }>>`
-        SELECT current_database()::text AS db_name, pg_database_size(current_database())::bigint AS db_bytes
-      `,
-      fetchNeonManagementQuota(forceRefresh),
-    ]);
+    const stats = (await prisma.$runCommandRaw({ dbStats: 1 })) as {
+      db?: string;
+      collections?: number;
+      objects?: number;
+      dataSize?: number;
+      storageSize?: number;
+      indexSize?: number;
+      totalSize?: number;
+    };
 
-    const row = dbRows[0];
-    const databaseName = row?.db_name || "neondb";
-    const usedBytes = Number(row?.db_bytes ?? 0);
+    const databaseName = stats?.db || "perfionix_ai";
+    const collectionsCount = Number(stats?.collections ?? 0);
+    const documentsCount = Number(stats?.objects ?? 0);
+    const dataSizeBytes = Number(stats?.dataSize ?? 0);
+    const storageSizeBytes = Number(stats?.storageSize ?? 0);
+    const indexSizeBytes = Number(stats?.indexSize ?? 0);
+    const usedBytes = Number(
+      stats?.totalSize ?? (storageSizeBytes + indexSizeBytes || dataSizeBytes)
+    );
 
-    const envLimitBytes = getEnvNeonLimitBytes();
-    let limitBytes: number | null = null;
-    let limitSource: PostgresUsageMetrics["limitSource"] = "unconfigured";
-
-    if (neonQuota?.limitBytes) {
-      limitBytes = neonQuota.limitBytes;
-      limitSource = "neon_api";
-    } else if (envLimitBytes) {
-      limitBytes = envLimitBytes;
-      limitSource = "env";
-    }
+    const envLimitBytes = getEnvMongoLimitBytes();
+    const limitBytes = envLimitBytes ?? null;
+    const limitSource: MongoUsageMetrics["limitSource"] = envLimitBytes
+      ? "env"
+      : "unconfigured";
 
     const remainingBytes =
       limitBytes !== null ? Math.max(0, limitBytes - usedBytes) : null;
@@ -225,6 +160,14 @@ async function fetchPostgresUsage(forceRefresh = false): Promise<PostgresUsageMe
     return {
       ok: true,
       databaseName,
+      collectionsCount,
+      documentsCount,
+      dataSizeBytes,
+      dataSizeFormatted: formatStorageBytes(dataSizeBytes),
+      storageSizeBytes,
+      storageSizeFormatted: formatStorageBytes(storageSizeBytes),
+      indexSizeBytes,
+      indexSizeFormatted: formatStorageBytes(indexSizeBytes),
       usedBytes,
       usedFormatted: formatStorageBytes(usedBytes),
       limitBytes,
@@ -235,26 +178,22 @@ async function fetchPostgresUsage(forceRefresh = false): Promise<PostgresUsageMe
         remainingBytes !== null ? formatStorageBytes(remainingBytes) : null,
       usedPercent,
       severity: classifyUsageSeverity(usedPercent),
-      projectStorage: neonQuota
-        ? {
-            projectName: neonQuota.projectName,
-            syntheticStorageBytes: neonQuota.syntheticStorageBytes,
-            syntheticStorageFormatted:
-              neonQuota.syntheticStorageBytes !== null &&
-              neonQuota.syntheticStorageBytes !== undefined
-                ? formatStorageBytes(neonQuota.syntheticStorageBytes)
-                : null,
-            planName: neonQuota.planName,
-          }
-        : null,
       fetchedAt,
     };
   } catch (err) {
-    console.error("Neon PostgreSQL usage check failed:", err);
+    console.error("MongoDB usage check failed:", err);
     return {
       ok: false,
-      error: "Unable to query PostgreSQL database size.",
-      databaseName: "neondb",
+      error: "Unable to query MongoDB database statistics.",
+      databaseName: "perfionix_ai",
+      collectionsCount: 0,
+      documentsCount: 0,
+      dataSizeBytes: 0,
+      dataSizeFormatted: "0 MB",
+      storageSizeBytes: 0,
+      storageSizeFormatted: "0 MB",
+      indexSizeBytes: 0,
+      indexSizeFormatted: "0 MB",
       usedBytes: 0,
       usedFormatted: "0 MB",
       limitBytes: null,
@@ -264,7 +203,6 @@ async function fetchPostgresUsage(forceRefresh = false): Promise<PostgresUsageMe
       remainingFormatted: null,
       usedPercent: null,
       severity: "unknown",
-      projectStorage: null,
       fetchedAt,
     };
   }
@@ -454,14 +392,14 @@ async function getCloudinaryUsageCached(
 export async function getStorageUsageReport(
   forceRefresh = false
 ): Promise<StorageUsageReport> {
-  // Postgres pg_database_size always runs live; external quota/Cloudinary APIs use 5-minute TTL cache
-  const [postgres, cloudinaryResult] = await Promise.all([
-    fetchPostgresUsage(forceRefresh),
+  // MongoDB dbStats always runs live; Cloudinary API uses 5-minute TTL cache
+  const [mongodb, cloudinaryResult] = await Promise.all([
+    fetchMongoUsage(),
     getCloudinaryUsageCached(forceRefresh),
   ]);
 
   return {
-    postgres,
+    mongodb,
     cloudinary: cloudinaryResult.metrics,
     cached: cloudinaryResult.fromCache,
     cacheTtlSeconds: Math.round(CACHE_TTL_MS / 1000),

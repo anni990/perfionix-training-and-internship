@@ -129,14 +129,6 @@ export async function PATCH(
           },
         });
 
-        if (!hasResolvedByField) {
-          await tx.$executeRaw`
-            UPDATE "MentorDoubt"
-            SET "resolved_by" = ${nextResolvedBy}
-            WHERE "id" = ${id}
-          `;
-        }
-
         return {
           updated: savedDoubt,
           createdReplyId: replyId,

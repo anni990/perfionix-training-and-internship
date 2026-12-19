@@ -51,7 +51,7 @@ export async function POST(request: NextRequest) {
     clientRequestId = rawClientRequestId ? rawClientRequestId.slice(0, 128) : null;
 
     if (clientRequestId) {
-      const existingByRequest = await prisma.trainingMeeting.findUnique({
+      const existingByRequest = await prisma.trainingMeeting.findFirst({
         where: { client_request_id: clientRequestId },
         include: {
           cycle: { select: { name: true } },
@@ -210,7 +210,7 @@ export async function POST(request: NextRequest) {
       error instanceof Prisma.PrismaClientKnownRequestError &&
       error.code === "P2002"
     ) {
-      const existing = await prisma.trainingMeeting.findUnique({
+      const existing = await prisma.trainingMeeting.findFirst({
         where: { client_request_id: clientRequestId },
         include: {
           cycle: { select: { name: true } },

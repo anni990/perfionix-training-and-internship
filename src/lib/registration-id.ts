@@ -27,36 +27,31 @@ export async function assignSequentialRegistrationIdTx(
     return existing.registration_id;
   }
 
-  await tx.$executeRaw`
-    INSERT INTO "RegistrationIdSequence" ("id", "next_number", "updated_at")
-    VALUES ('default', 1, NOW())
-    ON CONFLICT ("id") DO NOTHING
-  `;
+  const seqRow = await tx.registrationIdSequence.upsert({
+    where: { id: "default" },
+    update: {},
+    create: { id: "default", next_number: 1 },
+  });
 
-  // Row-level lock guarantees zero duplicate IDs under concurrent approvals
-  const rows = await tx.$queryRaw<Array<{ next_number: number }>>`
-    SELECT "next_number"
-    FROM "RegistrationIdSequence"
-    WHERE "id" = 'default'
-    FOR UPDATE
-  `;
+  const existingStudents = await tx.student.findMany({
+    where: {
+      registration_id: { startsWith: "PERFIONIX" },
+    },
+    select: { registration_id: true },
+  });
 
-  const maxRows = await tx.$queryRaw<Array<{ max_seq: number }>>`
-    SELECT COALESCE(
-      MAX(
-        CASE
-          WHEN "registration_id" ~ '^PERFIONIX[0-9]+$'
-            THEN SUBSTRING("registration_id" FROM '^PERFIONIX([0-9]+)$')::INTEGER
-          ELSE 0
-        END
-      ),
-      0
-    )::INTEGER AS "max_seq"
-    FROM "Student"
-  `;
+  let maxExisting = 0;
+  for (const s of existingStudents) {
+    const m = /^PERFIONIX([0-9]+)$/.exec(s.registration_id ?? "");
+    if (m) {
+      const n = Number(m[1]);
+      if (Number.isFinite(n) && n > maxExisting) {
+        maxExisting = n;
+      }
+    }
+  }
 
-  const currentNext = Number(rows[0]?.next_number ?? 1);
-  const maxExisting = Number(maxRows[0]?.max_seq ?? 0);
+  const currentNext = Number(seqRow.next_number ?? 1);
   const assignedNumber = Math.max(currentNext, maxExisting + 1);
   const nextNumberAfter = assignedNumber + 1;
   const registrationCode = formatSequentialRegistrationId(assignedNumber);
@@ -66,11 +61,10 @@ export async function assignSequentialRegistrationIdTx(
     data: { registration_id: registrationCode },
   });
 
-  await tx.$executeRaw`
-    UPDATE "RegistrationIdSequence"
-    SET "next_number" = ${nextNumberAfter}, "updated_at" = NOW()
-    WHERE "id" = 'default'
-  `;
+  await tx.registrationIdSequence.update({
+    where: { id: "default" },
+    data: { next_number: nextNumberAfter },
+  });
 
   await tx.studentRegistrationIdMapping
     .upsert({

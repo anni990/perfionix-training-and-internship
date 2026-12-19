@@ -92,7 +92,7 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const existingUtr = await prisma.payment.findUnique({
+    const existingUtr = await prisma.payment.findFirst({
       where: { upi_utr: normalizedUtr },
       select: { id: true },
     });
@@ -112,11 +112,6 @@ export async function POST(request: NextRequest) {
         : null;
 
       const cycle = targetCycle ?? (await ensureAndLockLatestCycle(tx));
-
-      if (targetCycle) {
-        // Lock the target cycle row before checking occupancy
-        await tx.$queryRaw`SELECT id FROM "RegistrationCycle" WHERE id = ${targetCycle.id} FOR UPDATE`;
-      }
 
       const otherSeats = await countOccupiedSeatsInCycle(
         tx,
