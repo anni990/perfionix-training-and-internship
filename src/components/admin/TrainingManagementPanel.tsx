@@ -1208,8 +1208,8 @@ export function TrainingManagementPanel() {
             </button>
 
             {adminNotifsOpen ? (
-              <div className="absolute right-0 top-full z-50 mt-2 w-80 overflow-hidden rounded-2xl border border-white/15 bg-[#0e1118] shadow-2xl sm:w-96">
-                <div className="flex items-center justify-between border-b border-white/10 px-4 py-3">
+              <div className="absolute left-0 top-full z-[60] mt-2 flex max-h-[340px] w-[min(24rem,calc(100vw-2rem))] flex-col overflow-hidden rounded-2xl border border-white/15 bg-[#0e1118] shadow-2xl">
+                <div className="flex shrink-0 items-center justify-between border-b border-white/10 px-4 py-3">
                   <span className="text-xs font-bold uppercase tracking-wider text-white">
                     Submission Alerts
                   </span>
@@ -1222,7 +1222,7 @@ export function TrainingManagementPanel() {
                     Mark All Read
                   </button>
                 </div>
-                <div className="perfionix-scrollbar max-h-80 divide-y divide-white/10 overflow-y-auto">
+                <div className="perfionix-scrollbar min-h-0 flex-1 divide-y divide-white/10 overflow-y-auto">
                   {adminNotifications.length === 0 ? (
                     <p className="px-4 py-6 text-center text-xs text-slate-400">
                       No recent submission alerts.
@@ -2781,19 +2781,19 @@ export function TrainingManagementPanel() {
           role="dialog"
           aria-modal="true"
           aria-label="Delete Assignment Confirmation"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
+          className="fixed inset-0 z-[100] flex items-center justify-center overflow-y-auto bg-black/75 p-4 backdrop-blur-sm"
         >
-          <div className="w-full max-w-md rounded-2xl border border-rose-500/30 bg-[#0e1118] p-5 shadow-2xl">
-            <div className="flex items-start justify-between gap-3">
-              <div className="flex items-center gap-2.5">
+          <div className="my-auto flex max-h-[calc(100dvh-2rem)] w-full max-w-md flex-col overflow-hidden rounded-2xl border border-rose-500/30 bg-[#0e1118] shadow-2xl">
+            <div className="flex shrink-0 items-start justify-between gap-3 border-b border-white/10 px-5 py-4">
+              <div className="flex min-w-0 items-center gap-2.5">
                 <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-rose-500/35 bg-rose-500/15 text-rose-300">
                   <Trash2 className="h-4 w-4" />
                 </div>
-                <div>
+                <div className="min-w-0">
                   <h3 className="text-sm font-bold text-white">
                     Delete Assignment?
                   </h3>
-                  <p className="text-[11px] text-slate-400">
+                  <p className="truncate text-[11px] text-slate-400">
                     {confirmDeleteAssignment.title}
                   </p>
                 </div>
@@ -2803,27 +2803,29 @@ export function TrainingManagementPanel() {
                 disabled={busyKey === `del-a-${confirmDeleteAssignment.id}`}
                 onClick={() => setConfirmDeleteAssignment(null)}
                 aria-label="Close delete confirmation"
-                className="rounded-lg p-1 text-slate-400 hover:bg-white/10 hover:text-white disabled:opacity-40"
+                className="shrink-0 rounded-lg p-1 text-slate-400 hover:bg-white/10 hover:text-white disabled:opacity-40"
               >
                 <X className="h-4 w-4" />
               </button>
             </div>
 
-            <p className="mt-3 text-xs leading-relaxed text-slate-300">
-              Are you sure you want to delete this assignment? This action will
-              remove the assignment from the student dashboard.
-            </p>
+            <div className="perfionix-scrollbar min-h-0 flex-1 overflow-y-auto px-5 py-4 space-y-3">
+              <p className="text-xs leading-relaxed text-slate-300">
+                Are you sure you want to delete this assignment? This action will
+                remove the assignment from the student dashboard.
+              </p>
 
-            {confirmDeleteAssignment.total_submissions > 0 ? (
-              <div className="mt-3 rounded-xl border border-amber-400/30 bg-amber-400/10 p-3 text-[11px] text-amber-200">
-                <strong>{confirmDeleteAssignment.total_submissions}</strong>{" "}
-                student submission(s) already exist. This assignment will be
-                safely archived so student submission history and grades remain
-                preserved.
-              </div>
-            ) : null}
+              {confirmDeleteAssignment.total_submissions > 0 ? (
+                <div className="rounded-xl border border-amber-400/30 bg-amber-400/10 p-3 text-[11px] text-amber-200">
+                  <strong>{confirmDeleteAssignment.total_submissions}</strong>{" "}
+                  student submission(s) already exist. This assignment will be
+                  safely archived so student submission history and grades remain
+                  preserved.
+                </div>
+              ) : null}
+            </div>
 
-            <div className="mt-4 flex justify-end gap-2">
+            <div className="flex shrink-0 flex-wrap justify-end gap-2 border-t border-white/10 px-5 py-3.5">
               <button
                 type="button"
                 disabled={busyKey === `del-a-${confirmDeleteAssignment.id}`}
@@ -2855,19 +2857,19 @@ export function TrainingManagementPanel() {
           role="dialog"
           aria-modal="true"
           aria-label="Cancel Meeting Confirmation"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
+          className="fixed inset-0 z-[100] flex items-center justify-center overflow-y-auto bg-black/75 p-4 backdrop-blur-sm"
         >
-          <div className="w-full max-w-md rounded-2xl border border-rose-500/30 bg-[#0e1118] p-5 shadow-2xl">
-            <div className="flex items-start justify-between gap-3">
-              <div className="flex items-center gap-2.5">
+          <div className="my-auto flex max-h-[calc(100dvh-2rem)] w-full max-w-md flex-col overflow-hidden rounded-2xl border border-rose-500/30 bg-[#0e1118] shadow-2xl">
+            <div className="flex shrink-0 items-start justify-between gap-3 border-b border-white/10 px-5 py-4">
+              <div className="flex min-w-0 items-center gap-2.5">
                 <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-rose-500/35 bg-rose-500/15 text-rose-300">
                   <Ban className="h-4 w-4" />
                 </div>
-                <div>
+                <div className="min-w-0">
                   <h3 className="text-sm font-bold text-white">
                     Cancel Scheduled Meeting?
                   </h3>
-                  <p className="text-[11px] text-slate-400">
+                  <p className="truncate text-[11px] text-slate-400">
                     {confirmCancelMeeting.title}
                   </p>
                 </div>
@@ -2877,19 +2879,21 @@ export function TrainingManagementPanel() {
                 disabled={busyKey === `cancel-m-${confirmCancelMeeting.id}`}
                 onClick={() => setConfirmCancelMeeting(null)}
                 aria-label="Close cancel confirmation"
-                className="rounded-lg p-1 text-slate-400 hover:bg-white/10 hover:text-white disabled:opacity-40"
+                className="shrink-0 rounded-lg p-1 text-slate-400 hover:bg-white/10 hover:text-white disabled:opacity-40"
               >
                 <X className="h-4 w-4" />
               </button>
             </div>
 
-            <p className="mt-3 text-xs leading-relaxed text-slate-300">
-              Cancelling this meeting removes it from active student schedules and
-              notifies enrolled students while preserving the meeting record in
-              Scheduled Meetings history.
-            </p>
+            <div className="perfionix-scrollbar min-h-0 flex-1 overflow-y-auto px-5 py-4">
+              <p className="text-xs leading-relaxed text-slate-300">
+                Cancelling this meeting removes it from active student schedules and
+                notifies enrolled students while preserving the meeting record in
+                Scheduled Meetings history.
+              </p>
+            </div>
 
-            <div className="mt-4 flex justify-end gap-2">
+            <div className="flex shrink-0 flex-wrap justify-end gap-2 border-t border-white/10 px-5 py-3.5">
               <button
                 type="button"
                 disabled={busyKey === `cancel-m-${confirmCancelMeeting.id}`}
@@ -2921,19 +2925,19 @@ export function TrainingManagementPanel() {
           role="dialog"
           aria-modal="true"
           aria-label="Mark Doubt Resolved Confirmation"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
+          className="fixed inset-0 z-[100] flex items-center justify-center overflow-y-auto bg-black/75 p-4 backdrop-blur-sm"
         >
-          <div className="w-full max-w-md rounded-2xl border border-emerald-500/30 bg-[#0e1118] p-5 shadow-2xl">
-            <div className="flex items-start justify-between gap-3">
-              <div className="flex items-center gap-2.5">
+          <div className="my-auto flex max-h-[calc(100dvh-2rem)] w-full max-w-md flex-col overflow-hidden rounded-2xl border border-emerald-500/30 bg-[#0e1118] shadow-2xl">
+            <div className="flex shrink-0 items-start justify-between gap-3 border-b border-white/10 px-5 py-4">
+              <div className="flex min-w-0 items-center gap-2.5">
                 <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-emerald-500/35 bg-emerald-500/15 text-emerald-300">
                   <CheckCircle2 className="h-4 w-4" />
                 </div>
-                <div>
+                <div className="min-w-0">
                   <h3 className="text-sm font-bold text-white">
                     Mark Doubt as Resolved?
                   </h3>
-                  <p className="text-[11px] text-slate-400">
+                  <p className="truncate text-[11px] text-slate-400">
                     {confirmResolveDoubt.student_name} · {confirmResolveDoubt.title}
                   </p>
                 </div>
@@ -2943,19 +2947,21 @@ export function TrainingManagementPanel() {
                 disabled={busyKey === `doubt-${confirmResolveDoubt.id}`}
                 onClick={() => setConfirmResolveDoubt(null)}
                 aria-label="Close resolve confirmation"
-                className="rounded-lg p-1 text-slate-400 hover:bg-white/10 hover:text-white disabled:opacity-40"
+                className="shrink-0 rounded-lg p-1 text-slate-400 hover:bg-white/10 hover:text-white disabled:opacity-40"
               >
                 <X className="h-4 w-4" />
               </button>
             </div>
 
-            <p className="mt-3 text-xs leading-relaxed text-slate-300">
-              Confirming will mark this doubt as <strong>RESOLVED</strong>, record
-              the resolution timestamp and admin, notify the student, and preserve
-              all replies and history. You can reopen it later if needed.
-            </p>
+            <div className="perfionix-scrollbar min-h-0 flex-1 overflow-y-auto px-5 py-4">
+              <p className="text-xs leading-relaxed text-slate-300">
+                Confirming will mark this doubt as <strong>RESOLVED</strong>, record
+                the resolution timestamp and admin, notify the student, and preserve
+                all replies and history. You can reopen it later if needed.
+              </p>
+            </div>
 
-            <div className="mt-4 flex justify-end gap-2">
+            <div className="flex shrink-0 flex-wrap justify-end gap-2 border-t border-white/10 px-5 py-3.5">
               <button
                 type="button"
                 disabled={busyKey === `doubt-${confirmResolveDoubt.id}`}
@@ -2986,9 +2992,9 @@ export function TrainingManagementPanel() {
         <div
           role="dialog"
           aria-modal="true"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm"
+          className="fixed inset-0 z-[100] flex items-center justify-center overflow-y-auto bg-black/80 p-4 backdrop-blur-sm"
         >
-          <div className="relative max-h-[90vh] max-w-3xl overflow-hidden rounded-2xl border border-white/15 bg-[#0e1118] p-4">
+          <div className="relative my-auto max-h-[calc(100dvh-2rem)] max-w-3xl overflow-hidden rounded-2xl border border-white/15 bg-[#0e1118] p-4">
             <button
               type="button"
               onClick={() => setPreviewImageUrl(null)}

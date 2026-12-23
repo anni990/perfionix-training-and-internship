@@ -63,9 +63,14 @@ export function SubmissionDetailsModal({
         : "border-amber-400/35 bg-amber-400/15 text-amber-300";
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
-      <div className="w-full max-w-2xl overflow-hidden rounded-2xl border border-white/15 bg-[#0e1118] shadow-2xl">
-        <div className="flex items-start justify-between gap-3 border-b border-white/10 px-5 py-4">
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="Submission Details"
+      className="fixed inset-0 z-[100] flex items-center justify-center overflow-y-auto bg-black/75 p-4 backdrop-blur-sm"
+    >
+      <div className="my-auto flex max-h-[calc(100dvh-2rem)] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-white/15 bg-[#0e1118] shadow-2xl">
+        <div className="flex shrink-0 items-start justify-between gap-3 border-b border-white/10 px-5 py-4">
           <div className="min-w-0">
             <p className="text-[11px] font-bold uppercase tracking-wider text-amber-300">
               Submission Details
@@ -94,7 +99,7 @@ export function SubmissionDetailsModal({
           </div>
         </div>
 
-        <div className="perfionix-scrollbar max-h-[68vh] overflow-y-auto p-5 space-y-4 text-xs">
+        <div className="perfionix-scrollbar min-h-0 flex-1 overflow-y-auto p-5 space-y-4 text-xs">
           <div className="grid gap-3 rounded-xl border border-white/10 bg-[#090a0f] p-4 sm:grid-cols-2">
             <div>
               <span className="text-slate-400">Submitted At:</span>{" "}

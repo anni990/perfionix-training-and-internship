@@ -925,12 +925,9 @@ export function AdminSubmissionsWorkspace({
         </div>
       ) : (
         <div className="space-y-4">
-          {data!.items.map((item) => {
-            const draft = gradeDrafts[item.id] ?? {
-              status: item.status === "NOT_SUBMITTED" ? "GRADED" : item.status,
-              marks: item.marks !== null ? String(item.marks) : "",
-              feedback: item.feedback || "",
-            };
+          <div className="rounded-2xl border border-white/10 bg-[#0e1118]/90 p-3 sm:p-4">
+            <div className="perfionix-scrollbar h-[460px] space-y-3 overflow-y-auto overflow-x-hidden pr-1 sm:h-[520px]">
+              {data!.items.map((item) => {
             const statusBadgeClass =
               item.status === "NOT_SUBMITTED"
                 ? "border-rose-400/35 bg-rose-400/15 text-rose-300"
@@ -945,8 +942,8 @@ export function AdminSubmissionsWorkspace({
                 key={item.id}
                 className="flex flex-col rounded-2xl border border-white/10 bg-[#0e1118] p-5"
               >
-                {/* Fixed Card Header */}
-                <div className="flex flex-wrap items-start justify-between gap-3 border-b border-white/10 pb-3">
+                {/* Compact Header-Only Card */}
+                <div className="flex flex-wrap items-center justify-between gap-3">
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="font-semibold text-white">
@@ -974,6 +971,11 @@ export function AdminSubmissionsWorkspace({
                         <span>Late Submission</span>
                       </span>
                     ) : null}
+                    {item.marks !== null ? (
+                      <span className="rounded-full border border-emerald-400/30 bg-emerald-400/10 px-2.5 py-0.5 text-[11px] font-bold text-emerald-300">
+                        {item.marks}/{item.max_marks}
+                      </span>
+                    ) : null}
                     <span
                       className={`rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${statusBadgeClass}`}
                     >
@@ -989,206 +991,11 @@ export function AdminSubmissionsWorkspace({
                     </button>
                   </div>
                 </div>
-
-                {/* Fixed-Height Internal Scrollable Body */}
-                <div className="perfionix-scrollbar my-3 h-36 overflow-y-auto overflow-x-hidden rounded-xl border border-white/10 bg-[#090a0f] p-3.5 space-y-2.5 text-xs">
-                  <div className="grid gap-2 sm:grid-cols-2">
-                    <p className="text-slate-400">
-                      Submitted:{" "}
-                      <span className="text-slate-200">
-                        {item.submitted_at
-                          ? `${formatIsoToIstDdMmYyyy(item.submitted_at)}, ${formatIsoToIst12HourTime(item.submitted_at)} IST`
-                          : "Not submitted yet"}
-                      </span>
-                    </p>
-                    <p className="text-slate-400">
-                      Deadline:{" "}
-                      <span className="text-slate-200">
-                        {item.deadline
-                          ? `${formatIsoToIstDdMmYyyy(item.deadline)}, ${formatIsoToIst12HourTime(item.deadline)} IST`
-                          : "No deadline"}
-                      </span>
-                    </p>
-                  </div>
-
-                  {item.github_url ? (
-                    <div className="space-y-1">
-                      <a
-                        href={item.github_url}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-flex items-start gap-1.5 break-all font-mono text-cyan-300 hover:underline"
-                      >
-                        <ExternalLink className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-                        <span>{item.github_url}</span>
-                      </a>
-                      <p className="text-[11px] text-slate-400">
-                        Branch: <span className="text-slate-200">{item.branch_name || "main"}</span>
-                      </p>
-                    </div>
-                  ) : (
-                    <p className="text-slate-400">
-                      Student has not submitted a repository for this assignment yet.
-                    </p>
-                  )}
-
-                  {item.note ? (
-                    <p className="whitespace-pre-wrap break-words text-slate-300">
-                      <span className="font-semibold text-slate-400">Student Note:</span>{" "}
-                      {item.note}
-                    </p>
-                  ) : null}
-
-                  {item.attachments.length > 0 ? (
-                    <div className="flex flex-wrap items-center gap-1.5 pt-1">
-                      <span className="text-[11px] font-semibold text-slate-400">
-                        Assignment Docs:
-                      </span>
-                      {item.attachments.map((att) => (
-                        <button
-                          key={att.id}
-                          type="button"
-                          onClick={() =>
-                            onPreviewDocument?.({
-                              id: att.id,
-                              display_name: att.display_name,
-                              original_filename: att.original_filename,
-                              file_extension: att.file_extension,
-                              preview_url: att.preview_url || att.download_url,
-                              download_url: att.download_url,
-                              file_size_bytes: att.file_size_bytes,
-                            })
-                          }
-                          className="inline-flex items-center gap-1 rounded-md border border-white/10 bg-white/[0.04] px-2 py-0.5 text-[10px] text-amber-200 hover:border-amber-400/40"
-                        >
-                          <FileText className="h-3 w-3" />
-                          <span className="max-w-[160px] truncate">
-                            {att.display_name}
-                          </span>
-                          <span className="text-slate-500">
-                            ({formatFileSize(att.file_size_bytes)})
-                          </span>
-                        </button>
-                      ))}
-                    </div>
-                  ) : null}
-
-                  {item.feedback ? (
-                    <p className="whitespace-pre-wrap break-words rounded-lg border border-emerald-500/20 bg-emerald-500/5 p-2 text-emerald-200">
-                      <span className="font-semibold">Current Feedback:</span>{" "}
-                      {item.feedback}
-                    </p>
-                  ) : null}
-                </div>
-
-                {/* Fixed Evaluation Action Row */}
-                {!item.is_missing ? (
-                  <div className="space-y-2 pt-1">
-                    <div className="grid gap-3 md:grid-cols-12">
-                      <div className="md:col-span-3">
-                        <label className="block text-[11px] font-medium text-slate-400">
-                          Evaluation Status
-                        </label>
-                        <select
-                          value={draft.status}
-                          onChange={(e) =>
-                            setGradeDrafts((prev) => ({
-                              ...prev,
-                              [item.id]: {
-                                ...draft,
-                                status: e.target.value as
-                                  | "PENDING_REVIEW"
-                                  | "GRADED"
-                                  | "NEEDS_REVISION",
-                              },
-                            }))
-                          }
-                          className="mt-1 w-full rounded-xl border border-white/10 bg-[#090a0f] px-3 py-2 text-xs text-white focus:border-amber-400/60 focus:outline-none"
-                        >
-                          <option value="GRADED">Evaluated (Graded)</option>
-                          <option value="NEEDS_REVISION">Needs Revision</option>
-                          <option value="PENDING_REVIEW">Under Review</option>
-                        </select>
-                      </div>
-                      <div className="md:col-span-2">
-                        <label className="block text-[11px] font-medium text-slate-400">
-                          Marks (0–{item.max_marks})
-                        </label>
-                        <input
-                          type="number"
-                          min={0}
-                          max={item.max_marks}
-                          value={draft.marks}
-                          onChange={(e) => {
-                            const val = e.target.value;
-                            setGradeDrafts((prev) => ({
-                              ...prev,
-                              [item.id]: {
-                                ...draft,
-                                marks: val,
-                                status:
-                                  val.trim() !== "" &&
-                                  draft.status === "PENDING_REVIEW"
-                                    ? "GRADED"
-                                    : draft.status,
-                              },
-                            }));
-                          }}
-                          className="mt-1 w-full rounded-xl border border-white/10 bg-[#090a0f] px-3 py-2 text-xs text-white focus:border-amber-400/60 focus:outline-none"
-                        />
-                      </div>
-                      <div className="md:col-span-5">
-                        <label className="block text-[11px] font-medium text-slate-400">
-                          Mentor Feedback
-                        </label>
-                        <input
-                          type="text"
-                          value={draft.feedback}
-                          onChange={(e) =>
-                            setGradeDrafts((prev) => ({
-                              ...prev,
-                              [item.id]: { ...draft, feedback: e.target.value },
-                            }))
-                          }
-                          placeholder="Constructive review notes & feedback..."
-                          className="mt-1 w-full rounded-xl border border-white/10 bg-[#090a0f] px-3 py-2 text-xs text-white placeholder-slate-500 focus:border-amber-400/60 focus:outline-none"
-                        />
-                      </div>
-                      <div className="flex items-end md:col-span-2">
-                        <button
-                          type="button"
-                          disabled={savingId === item.id}
-                          onClick={() => void handleSaveEvaluation(item)}
-                          className="flex w-full items-center justify-center gap-1.5 rounded-xl bg-amber-400 px-3 py-2 text-xs font-bold text-slate-950 transition hover:bg-amber-300 disabled:opacity-50"
-                        >
-                          {savingId === item.id ? (
-                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                          ) : (
-                            <CheckCircle2 className="h-3.5 w-3.5" />
-                          )}
-                          <span>
-                            {savingId === item.id ? "Saving..." : "Evaluate"}
-                          </span>
-                        </button>
-                      </div>
-                    </div>
-
-                    {cardFeedback[item.id] ? (
-                      <div
-                        className={`rounded-lg border px-3 py-2 text-[11px] ${
-                          cardFeedback[item.id].type === "ok"
-                            ? "border-emerald-500/35 bg-emerald-950/30 text-emerald-200"
-                            : "border-rose-500/35 bg-rose-950/30 text-rose-200"
-                        }`}
-                      >
-                        {cardFeedback[item.id].text}
-                      </div>
-                    ) : null}
-                  </div>
-                ) : null}
               </div>
             );
           })}
+            </div>
+          </div>
 
           {data ? (
             <CompactPaginationBar
@@ -1206,27 +1013,32 @@ export function AdminSubmissionsWorkspace({
 
       {/* View Submission Detail Modal */}
       {inspectItem ? (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
-          <div className="w-full max-w-2xl overflow-hidden rounded-2xl border border-white/15 bg-[#0e1118] shadow-2xl">
-            <div className="flex items-center justify-between border-b border-white/10 px-5 py-4">
-              <div>
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Submission Details"
+          className="fixed inset-0 z-[100] flex items-center justify-center overflow-y-auto bg-black/75 p-4 backdrop-blur-sm"
+        >
+          <div className="my-auto flex max-h-[calc(100dvh-2rem)] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-white/15 bg-[#0e1118] shadow-2xl">
+            <div className="flex shrink-0 items-center justify-between gap-3 border-b border-white/10 px-5 py-4">
+              <div className="min-w-0">
                 <p className="text-[11px] font-bold uppercase tracking-wider text-amber-300">
                   Submission Details
                 </p>
-                <h3 className="text-base font-bold text-white">
+                <h3 className="truncate text-base font-bold text-white">
                   {inspectItem.assignment_title}
                 </h3>
               </div>
               <button
                 type="button"
                 onClick={() => setInspectItem(null)}
-                className="rounded-lg border border-white/10 p-1.5 text-slate-300 hover:bg-white/10 hover:text-white"
+                className="shrink-0 rounded-lg border border-white/10 p-1.5 text-slate-300 hover:bg-white/10 hover:text-white"
               >
                 <X className="h-4 w-4" />
               </button>
             </div>
 
-            <div className="perfionix-scrollbar max-h-[68vh] overflow-y-auto p-5 space-y-4 text-xs">
+            <div className="perfionix-scrollbar min-h-0 flex-1 overflow-y-auto p-5 space-y-4 text-xs">
               <div className="grid gap-3 rounded-xl border border-white/10 bg-[#090a0f] p-4 sm:grid-cols-2">
                 <div>
                   <span className="text-slate-400">Student:</span>{" "}
@@ -1375,7 +1187,7 @@ export function AdminSubmissionsWorkspace({
               ) : null}
             </div>
 
-            <div className="flex items-center justify-end gap-2 border-t border-white/10 px-5 py-3">
+            <div className="flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-white/10 px-5 py-3">
               {!inspectItem.is_missing ? (
                 <button
                   type="button"
@@ -1417,17 +1229,22 @@ export function AdminSubmissionsWorkspace({
         };
 
         return (
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
-            <div className="w-full max-w-lg overflow-hidden rounded-2xl border border-white/15 bg-[#0e1118] shadow-2xl">
-              <div className="flex items-start justify-between gap-3 border-b border-white/10 px-5 py-4">
-                <div>
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Evaluate Assignment"
+            className="fixed inset-0 z-[100] flex items-center justify-center overflow-y-auto bg-black/75 p-4 backdrop-blur-sm"
+          >
+            <div className="my-auto flex max-h-[calc(100dvh-2rem)] w-full max-w-lg flex-col overflow-hidden rounded-2xl border border-white/15 bg-[#0e1118] shadow-2xl">
+              <div className="flex shrink-0 items-start justify-between gap-3 border-b border-white/10 px-5 py-4">
+                <div className="min-w-0">
                   <p className="text-[11px] font-bold uppercase tracking-wider text-amber-300">
                     Evaluate Assignment
                   </p>
-                  <h3 className="text-base font-bold text-white">
+                  <h3 className="truncate text-base font-bold text-white">
                     {evaluateModalItem.assignment_title}
                   </h3>
-                  <p className="mt-0.5 text-xs text-slate-400">
+                  <p className="mt-0.5 truncate text-xs text-slate-400">
                     {evaluateModalItem.student_name} ·{" "}
                     <span className="font-mono text-cyan-200">
                       {evaluateModalItem.student_registration_id ||
@@ -1438,7 +1255,7 @@ export function AdminSubmissionsWorkspace({
                 <button
                   type="button"
                   onClick={() => setEvaluateModalItem(null)}
-                  className="rounded-lg border border-white/10 p-1.5 text-slate-300 hover:bg-white/10 hover:text-white"
+                  className="shrink-0 rounded-lg border border-white/10 p-1.5 text-slate-300 hover:bg-white/10 hover:text-white"
                 >
                   <X className="h-4 w-4" />
                 </button>
@@ -1449,8 +1266,9 @@ export function AdminSubmissionsWorkspace({
                   e.preventDefault();
                   void submitEvaluation(evaluateModalItem, modalDraft);
                 }}
-                className="space-y-4 p-5 text-xs"
+                className="flex min-h-0 flex-1 flex-col overflow-hidden text-xs"
               >
+                <div className="perfionix-scrollbar min-h-0 flex-1 space-y-4 overflow-y-auto p-5">
                 <div className="grid gap-3 sm:grid-cols-2">
                   <div>
                     <label className="block font-medium text-slate-300">
@@ -1530,8 +1348,9 @@ export function AdminSubmissionsWorkspace({
                     {cardFeedback[evaluateModalItem.id].text}
                   </div>
                 ) : null}
+                </div>
 
-                <div className="flex items-center justify-end gap-2 border-t border-white/10 pt-3">
+                <div className="flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-white/10 px-5 py-3.5">
                   <button
                     type="button"
                     onClick={() => setEvaluateModalItem(null)}

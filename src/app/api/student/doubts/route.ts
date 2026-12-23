@@ -102,7 +102,15 @@ export async function POST(request: NextRequest) {
   let storedScreenshotUrl: string | null = null;
 
   try {
-    const formData = await request.formData();
+    let formData: FormData;
+    try {
+      formData = await request.formData();
+    } catch {
+      return NextResponse.json(
+        { error: "Request must use multipart/form-data." },
+        { status: 400 }
+      );
+    }
     const title = String(formData.get("title") ?? "").trim();
     const moduleName = String(formData.get("moduleName") ?? "").trim() || null;
     const assignmentId = String(formData.get("assignmentId") ?? "").trim() || null;

@@ -369,6 +369,10 @@ export function PaymentsTable() {
                   const verStatus = p.verification_status || "PENDING";
                   const isApproved = verStatus === "APPROVED";
                   const isRejected = verStatus === "REJECTED";
+                  const isVerifiedCashfree =
+                    !isManual &&
+                    isConfirmedPaymentStatus(p.status) &&
+                    isApproved;
                   const isAutoVerified =
                     !isManual &&
                     isApproved &&
@@ -545,12 +549,22 @@ export function PaymentsTable() {
                               )}
                               <button
                                 type="button"
-                                disabled={actionId !== null || isRejected}
+                                disabled={
+                                  actionId !== null ||
+                                  isRejected ||
+                                  isVerifiedCashfree
+                                }
+                                title={
+                                  isVerifiedCashfree
+                                    ? "Verified Cashfree payments cannot be rejected"
+                                    : undefined
+                                }
                                 onClick={() => {
+                                  if (isVerifiedCashfree) return;
                                   setRejectTarget(p);
                                   setRejectReason(p.reject_reason || "");
                                 }}
-                                className="inline-flex items-center gap-1 rounded-lg bg-rose-500/20 px-2.5 py-1.5 text-xs font-semibold text-rose-300 ring-1 ring-rose-400/40 hover:bg-rose-500/30 disabled:opacity-40"
+                                className="inline-flex items-center gap-1 rounded-lg bg-rose-500/20 px-2.5 py-1.5 text-xs font-semibold text-rose-300 ring-1 ring-rose-400/40 hover:bg-rose-500/30 disabled:cursor-not-allowed disabled:opacity-40"
                               >
                                 <X className="h-3.5 w-3.5" />
                                 <span>Reject Payment</span>
@@ -611,6 +625,11 @@ export function PaymentsTable() {
           if (found) setApproveTarget(found);
         }}
         onReject={(p) => {
+          const isVerifiedCf =
+            p.payment_channel === "CASHFREE" &&
+            isConfirmedPaymentStatus(p.status) &&
+            p.verification_status === "APPROVED";
+          if (isVerifiedCf) return;
           setRejectTarget(p);
           setRejectReason(p.reject_reason || "");
         }}

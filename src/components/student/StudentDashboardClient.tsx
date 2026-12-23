@@ -1033,8 +1033,6 @@ export function StudentDashboardClient({
     const collegeTrimmed = profileDraft.college_name.trim();
     const branchTrimmed = profileDraft.branch.trim();
     const yearTrimmed = profileDraft.academic_year.trim();
-    const nextEmail = normalizeEmail(profileDraft.email);
-    const nextMobile = normalizeMobile(profileDraft.mobile);
     const nextLinkedin = profileDraft.linkedin_url.trim();
     const nextGithub = profileDraft.github_url.trim();
 
@@ -1051,36 +1049,11 @@ export function StudentDashboardClient({
     if (yearTrimmed && !isValidAcademicYear(yearTrimmed)) {
       errs.academic_year = "Academic year must be 2 to 40 characters.";
     }
-    if (!isValidIndianMobile(nextMobile)) {
-      errs.mobile =
-        "Enter a valid 10-digit Indian mobile number (starting with 6-9).";
-    }
-    if (!isValidEmail(nextEmail)) {
-      errs.email = "Enter a valid email address.";
-    }
     if (nextLinkedin && !isValidPlatformUrl(nextLinkedin, "linkedin.com")) {
       errs.linkedin_url = "Enter a valid linkedin.com profile URL.";
     }
     if (nextGithub && !isValidPlatformUrl(nextGithub, "github.com")) {
       errs.github_url = "Enter a valid github.com profile URL.";
-    }
-
-    const emailChanged = nextEmail !== student.email;
-    const mobileChanged = nextMobile !== student.mobile;
-
-    if (
-      emailChanged &&
-      emailVerifyState.verifiedForValue !== nextEmail
-    ) {
-      errs.email =
-        "Please verify your new email address above before saving changes.";
-    }
-    if (
-      mobileChanged &&
-      mobileVerifyState.verifiedForValue !== nextMobile
-    ) {
-      errs.mobile =
-        "Please verify your new mobile number above before saving changes.";
     }
 
     if (Object.keys(errs).length > 0) {
@@ -1105,16 +1078,8 @@ export function StudentDashboardClient({
           college_name: collegeTrimmed,
           branch: branchTrimmed,
           academic_year: yearTrimmed,
-          mobile: nextMobile,
-          email: nextEmail,
           linkedin_url: nextLinkedin,
           github_url: nextGithub,
-          ...(emailChanged
-            ? { emailVerificationId: emailVerifyState.verificationId }
-            : {}),
-          ...(mobileChanged
-            ? { mobileVerificationId: mobileVerifyState.verificationId }
-            : {}),
         }),
       });
       if (res.status === 401) {
@@ -2124,12 +2089,12 @@ export function StudentDashboardClient({
   });
 
   return (
-    <div className="neural-fallback-bg min-h-screen bg-[#090a0f] text-slate-100">
-      <div className="flex min-h-screen">
-        {/* Desktop Sidebar */}
-        <aside className="sticky top-0 hidden h-screen w-64 shrink-0 flex-col justify-between gap-4 self-start overflow-y-auto border-r border-white/10 bg-[#0d0f16]/95 p-5 lg:flex">
-          <div className="space-y-6">
-            <Link href="/" className="flex items-center gap-2.5">
+    <div className="neural-fallback-bg min-h-screen bg-[#090a0f] text-slate-100 lg:h-dvh lg:overflow-hidden">
+      <div className="flex min-h-screen lg:h-full lg:min-h-0">
+        {/* Desktop Sidebar (fixed height, never scrolls with center content) */}
+        <aside className="hidden w-64 shrink-0 flex-col justify-between border-r border-white/10 bg-[#0d0f16]/95 p-4 lg:flex lg:h-full">
+          <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-hidden">
+            <Link href="/" className="flex shrink-0 items-center gap-2.5">
               <Image
                 src="/images/perfionix-logo.svg"
                 alt="Perfionix AI"
@@ -2147,12 +2112,12 @@ export function StudentDashboardClient({
               </div>
             </Link>
 
-            <div className="rounded-2xl border border-white/10 bg-[#090a0f]/80 p-3.5">
+            <div className="shrink-0 rounded-2xl border border-white/10 bg-[#090a0f]/80 p-3">
               <div className="flex items-center gap-3">
                 <StudentAvatar
                   name={student.student_name}
                   imageUrl={student.profile_image_url}
-                  sizeClass="h-10 w-10 text-xs"
+                  sizeClass="h-9 w-9 text-xs"
                 />
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-sm font-semibold text-white">
@@ -2163,8 +2128,8 @@ export function StudentDashboardClient({
                   </p>
                 </div>
               </div>
-              <p className="mt-2 truncate text-xs text-slate-400">{student.email}</p>
-              <div className="mt-2.5 flex flex-wrap gap-1.5">
+              <p className="mt-1.5 truncate text-xs text-slate-400">{student.email}</p>
+              <div className="mt-2 flex flex-wrap gap-1.5">
                 <span className="rounded-full border border-emerald-400/35 bg-emerald-400/15 px-2 py-0.5 text-[10px] font-semibold text-emerald-300">
                   Approved
                 </span>
@@ -2174,7 +2139,10 @@ export function StudentDashboardClient({
               </div>
             </div>
 
-            <nav aria-label="Student Dashboard Navigation" className="space-y-1">
+            <nav
+              aria-label="Student Dashboard Navigation"
+              className="perfionix-scrollbar min-h-0 flex-1 space-y-1 overflow-y-auto pr-1"
+            >
               {navItems.map((item) => {
                 const Icon = item.icon;
                 const active = activeTab === item.key;
@@ -2183,37 +2151,39 @@ export function StudentDashboardClient({
                     key={item.key}
                     type="button"
                     onClick={() => setActiveTab(item.key)}
-                    className={`flex w-full items-center gap-3 rounded-xl px-3.5 py-2.5 text-sm font-medium transition ${
+                    className={`flex w-full items-center gap-3 rounded-xl px-3.5 py-2 text-sm font-medium transition ${
                       active
                         ? "bg-gradient-to-r from-amber-400/20 to-cyan-400/10 text-white ring-1 ring-amber-400/35"
                         : "text-slate-400 hover:bg-white/[0.05] hover:text-slate-100"
                     }`}
                   >
                     <Icon
-                      className={`h-4 w-4 ${active ? "text-amber-300" : ""}`}
+                      className={`h-4 w-4 shrink-0 ${active ? "text-amber-300" : ""}`}
                     />
-                    <span>{item.label}</span>
+                    <span className="truncate">{item.label}</span>
                   </button>
                 );
               })}
             </nav>
           </div>
 
-          <button
-            type="button"
-            onClick={handleLogout}
-            disabled={loggingOut}
-            className="flex w-full shrink-0 items-center justify-center gap-2 rounded-xl border border-white/15 bg-white/[0.04] px-4 py-2.5 text-xs font-semibold text-slate-200 transition hover:border-rose-500/40 hover:bg-rose-500/10 hover:text-rose-200"
-          >
-            <LogOut className="h-4 w-4" />
-            <span>{loggingOut ? "Signing out..." : "Logout"}</span>
-          </button>
+          <div className="shrink-0 border-t border-white/10 pt-3">
+            <button
+              type="button"
+              onClick={handleLogout}
+              disabled={loggingOut}
+              className="flex w-full items-center justify-center gap-2 rounded-xl border border-white/15 bg-white/[0.04] px-4 py-2.5 text-xs font-semibold text-slate-200 transition hover:border-rose-500/40 hover:bg-rose-500/10 hover:text-rose-200"
+            >
+              <LogOut className="h-4 w-4" />
+              <span>{loggingOut ? "Signing out..." : "Logout"}</span>
+            </button>
+          </div>
         </aside>
 
-        {/* Main Content */}
-        <div className="flex-1 min-w-0">
+        {/* Main Content (only center area scrolls on desktop) */}
+        <div className="flex min-w-0 flex-1 flex-col lg:h-full lg:min-h-0">
           {/* Top Bar */}
-          <header className="sticky top-0 z-30 border-b border-white/10 bg-[#0d0f16]/95/95 px-4 py-3.5 backdrop-blur-md sm:px-6">
+          <header className="sticky top-0 z-30 shrink-0 border-b border-white/10 bg-[#0d0f16]/95 px-4 py-3.5 backdrop-blur-md sm:px-6">
             <div className="mx-auto flex max-w-6xl items-center justify-between gap-3">
               <div className="flex items-center gap-3">
                 <button
@@ -2425,6 +2395,7 @@ export function StudentDashboardClient({
             ) : null}
           </header>
 
+          <div className="perfionix-scrollbar flex-1 lg:overflow-y-auto">
           <main className="mx-auto max-w-6xl p-4 sm:p-6 space-y-6">
             {dashError ? (
               <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-rose-500/35 bg-rose-950/30 p-4 text-xs text-rose-200">
@@ -3454,7 +3425,8 @@ export function StudentDashboardClient({
                       </p>
                     ) : (
                       <div className="space-y-3">
-                        {pagedRecent.items.map((s) => (
+                        <div className="perfionix-scrollbar h-[340px] space-y-3 overflow-y-auto overflow-x-hidden rounded-xl border border-white/10 bg-[#090a0f]/50 p-3 sm:h-[380px]">
+                          {pagedRecent.items.map((s) => (
                           <div
                             key={s.id}
                             className="flex flex-col rounded-xl border border-white/10 bg-[#090a0f]/90 p-4 space-y-3 text-xs"
@@ -3523,6 +3495,7 @@ export function StudentDashboardClient({
                             </div>
                           </div>
                         ))}
+                        </div>
 
                         <CompactPaginationBar
                           page={pagedRecent.pagination.page}
@@ -4215,280 +4188,44 @@ export function StudentDashboardClient({
                         </div>
                       </div>
 
-                      {/* Email Address with Verification Guard */}
-                      <div className="rounded-xl border border-white/10 bg-[#090a0f]/75 p-4 space-y-3">
-                        <div className="grid gap-3 sm:grid-cols-2 sm:items-end">
-                          <div>
-                            <label className="block text-xs font-medium text-slate-300">
-                              Email Address (Login Credential) *
-                            </label>
-                            <input
-                              type="email"
-                              required
-                              value={profileDraft.email}
-                              onChange={(e) => {
-                                setProfileDraft((p) => ({
-                                  ...p,
-                                  email: e.target.value,
-                                }));
-                                setEmailVerifyState((prev) => ({
-                                  ...prev,
-                                  verificationId: "",
-                                  verifiedForValue: "",
-                                  previewCode: "",
-                                  error: null,
-                                }));
-                              }}
-                              className={`mt-1 w-full rounded-xl border bg-[#0e1118] px-3 py-2 text-sm text-white focus:outline-none ${
-                                profileFieldErrors.email
-                                  ? "border-rose-500"
-                                  : "border-white/10 focus:border-amber-400"
-                              }`}
-                            />
-                            {profileFieldErrors.email ? (
-                              <p className="mt-1 text-xs text-rose-400">
-                                {profileFieldErrors.email}
-                              </p>
-                            ) : null}
-                          </div>
-
-                          {normalizeEmail(profileDraft.email) !== student.email ? (
-                            <div className="flex flex-wrap items-center gap-2">
-                              {emailVerifyState.verifiedForValue ===
-                              normalizeEmail(profileDraft.email) ? (
-                                <span className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-400/35 bg-emerald-500/15 px-3 py-2 text-xs font-semibold text-emerald-300">
-                                  <CheckCircle2 className="h-3.5 w-3.5" />
-                                  <span>New Email Verified</span>
-                                </span>
-                              ) : (
-                                <span className="inline-flex items-center gap-1.5 rounded-xl border border-amber-400/35 bg-amber-400/10 px-3 py-2 text-xs font-medium text-amber-200">
-                                  <KeyRound className="h-3.5 w-3.5" />
-                                  <span>Verification required before saving</span>
-                                </span>
-                              )}
-                            </div>
-                          ) : null}
+                      {/* Email Address (Read-only) */}
+                      <div className="rounded-xl border border-white/10 bg-[#090a0f]/75 p-4 space-y-2">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <label className="block text-xs font-medium text-slate-300">
+                            Email Address (Login Credential)
+                          </label>
+                          <span className="text-[11px] text-slate-500">
+                            Read-only · Contact admin to update
+                          </span>
                         </div>
-
-                        {normalizeEmail(profileDraft.email) !== student.email &&
-                        emailVerifyState.verifiedForValue !==
-                          normalizeEmail(profileDraft.email) ? (
-                          <div className="space-y-2.5 border-t border-white/10 pt-3">
-                            <div className="flex flex-wrap items-end gap-2">
-                              <div className="min-w-[200px] flex-1">
-                                <label className="block text-[11px] text-slate-400">
-                                  Current Account Password *
-                                </label>
-                                <input
-                                  type="password"
-                                  value={emailVerifyState.password}
-                                  onChange={(e) =>
-                                    setEmailVerifyState((prev) => ({
-                                      ...prev,
-                                      password: e.target.value,
-                                    }))
-                                  }
-                                  placeholder="Enter password to verify ownership"
-                                  className="mt-1 w-full rounded-lg border border-white/15 bg-[#0e1118] px-3 py-1.5 text-xs text-white focus:border-amber-400 focus:outline-none"
-                                />
-                              </div>
-                              <button
-                                type="button"
-                                disabled={emailVerifyState.sending}
-                                onClick={() =>
-                                  void handleSendContactVerification("email")
-                                }
-                                className="rounded-lg border border-cyan-400/40 bg-cyan-400/15 px-3 py-2 text-xs font-semibold text-cyan-200 hover:bg-cyan-400/25 disabled:opacity-40"
-                              >
-                                {emailVerifyState.sending
-                                  ? "Sending..."
-                                  : "Verify & Get Code"}
-                              </button>
-                            </div>
-
-                            {emailVerifyState.verificationId ? (
-                              <div className="flex flex-wrap items-center gap-2 rounded-lg border border-white/10 bg-[#0e1118] p-2.5">
-                                {emailVerifyState.previewCode ? (
-                                  <span className="text-[11px] text-amber-200">
-                                    Verification Code:{" "}
-                                    <strong className="font-mono text-white">
-                                      {emailVerifyState.previewCode}
-                                    </strong>
-                                  </span>
-                                ) : null}
-                                <input
-                                  type="text"
-                                  maxLength={6}
-                                  value={emailVerifyState.codeInput}
-                                  onChange={(e) =>
-                                    setEmailVerifyState((prev) => ({
-                                      ...prev,
-                                      codeInput: e.target.value,
-                                    }))
-                                  }
-                                  placeholder="Enter 6-digit code"
-                                  className="w-36 rounded-lg border border-white/15 bg-[#090a0f] px-2.5 py-1 text-xs font-mono text-white focus:border-amber-400 focus:outline-none"
-                                />
-                                <button
-                                  type="button"
-                                  disabled={emailVerifyState.confirming}
-                                  onClick={() =>
-                                    void handleConfirmContactVerification("email")
-                                  }
-                                  className="rounded-lg bg-emerald-500 px-3 py-1 text-xs font-semibold text-slate-950 hover:bg-emerald-400 disabled:opacity-40"
-                                >
-                                  {emailVerifyState.confirming
-                                    ? "Checking..."
-                                    : "Confirm Code"}
-                                </button>
-                              </div>
-                            ) : null}
-
-                            {emailVerifyState.error ? (
-                              <p className="text-xs text-rose-400">
-                                {emailVerifyState.error}
-                              </p>
-                            ) : null}
-                          </div>
-                        ) : null}
+                        <input
+                          type="email"
+                          value={student.email}
+                          readOnly
+                          disabled
+                          aria-readonly="true"
+                          className="w-full cursor-not-allowed rounded-xl border border-white/10 bg-[#0e1118]/60 px-3 py-2 text-sm text-slate-400 opacity-75 focus:outline-none"
+                        />
                       </div>
 
-                      {/* Mobile Number with Verification Guard */}
-                      <div className="rounded-xl border border-white/10 bg-[#090a0f]/75 p-4 space-y-3">
-                        <div className="grid gap-3 sm:grid-cols-2 sm:items-end">
-                          <div>
-                            <label className="block text-xs font-medium text-slate-300">
-                              Mobile Number *
-                            </label>
-                            <input
-                              type="tel"
-                              required
-                              value={profileDraft.mobile}
-                              onChange={(e) => {
-                                setProfileDraft((p) => ({
-                                  ...p,
-                                  mobile: e.target.value,
-                                }));
-                                setMobileVerifyState((prev) => ({
-                                  ...prev,
-                                  verificationId: "",
-                                  verifiedForValue: "",
-                                  previewCode: "",
-                                  error: null,
-                                }));
-                              }}
-                              className={`mt-1 w-full rounded-xl border bg-[#0e1118] px-3 py-2 text-sm text-white focus:outline-none ${
-                                profileFieldErrors.mobile
-                                  ? "border-rose-500"
-                                  : "border-white/10 focus:border-amber-400"
-                              }`}
-                            />
-                            {profileFieldErrors.mobile ? (
-                              <p className="mt-1 text-xs text-rose-400">
-                                {profileFieldErrors.mobile}
-                              </p>
-                            ) : null}
-                          </div>
-
-                          {normalizeMobile(profileDraft.mobile) !== student.mobile ? (
-                            <div className="flex flex-wrap items-center gap-2">
-                              {mobileVerifyState.verifiedForValue ===
-                              normalizeMobile(profileDraft.mobile) ? (
-                                <span className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-400/35 bg-emerald-500/15 px-3 py-2 text-xs font-semibold text-emerald-300">
-                                  <CheckCircle2 className="h-3.5 w-3.5" />
-                                  <span>New Mobile Verified</span>
-                                </span>
-                              ) : (
-                                <span className="inline-flex items-center gap-1.5 rounded-xl border border-amber-400/35 bg-amber-400/10 px-3 py-2 text-xs font-medium text-amber-200">
-                                  <KeyRound className="h-3.5 w-3.5" />
-                                  <span>Verification required before saving</span>
-                                </span>
-                              )}
-                            </div>
-                          ) : null}
+                      {/* Mobile Number (Read-only) */}
+                      <div className="rounded-xl border border-white/10 bg-[#090a0f]/75 p-4 space-y-2">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <label className="block text-xs font-medium text-slate-300">
+                            Mobile Number
+                          </label>
+                          <span className="text-[11px] text-slate-500">
+                            Read-only · Contact admin to update
+                          </span>
                         </div>
-
-                        {normalizeMobile(profileDraft.mobile) !== student.mobile &&
-                        mobileVerifyState.verifiedForValue !==
-                          normalizeMobile(profileDraft.mobile) ? (
-                          <div className="space-y-2.5 border-t border-white/10 pt-3">
-                            <div className="flex flex-wrap items-end gap-2">
-                              <div className="min-w-[200px] flex-1">
-                                <label className="block text-[11px] text-slate-400">
-                                  Current Account Password *
-                                </label>
-                                <input
-                                  type="password"
-                                  value={mobileVerifyState.password}
-                                  onChange={(e) =>
-                                    setMobileVerifyState((prev) => ({
-                                      ...prev,
-                                      password: e.target.value,
-                                    }))
-                                  }
-                                  placeholder="Enter password to verify ownership"
-                                  className="mt-1 w-full rounded-lg border border-white/15 bg-[#0e1118] px-3 py-1.5 text-xs text-white focus:border-amber-400 focus:outline-none"
-                                />
-                              </div>
-                              <button
-                                type="button"
-                                disabled={mobileVerifyState.sending}
-                                onClick={() =>
-                                  void handleSendContactVerification("mobile")
-                                }
-                                className="rounded-lg border border-cyan-400/40 bg-cyan-400/15 px-3 py-2 text-xs font-semibold text-cyan-200 hover:bg-cyan-400/25 disabled:opacity-40"
-                              >
-                                {mobileVerifyState.sending
-                                  ? "Sending..."
-                                  : "Verify & Get Code"}
-                              </button>
-                            </div>
-
-                            {mobileVerifyState.verificationId ? (
-                              <div className="flex flex-wrap items-center gap-2 rounded-lg border border-white/10 bg-[#0e1118] p-2.5">
-                                {mobileVerifyState.previewCode ? (
-                                  <span className="text-[11px] text-amber-200">
-                                    Verification Code:{" "}
-                                    <strong className="font-mono text-white">
-                                      {mobileVerifyState.previewCode}
-                                    </strong>
-                                  </span>
-                                ) : null}
-                                <input
-                                  type="text"
-                                  maxLength={6}
-                                  value={mobileVerifyState.codeInput}
-                                  onChange={(e) =>
-                                    setMobileVerifyState((prev) => ({
-                                      ...prev,
-                                      codeInput: e.target.value,
-                                    }))
-                                  }
-                                  placeholder="Enter 6-digit code"
-                                  className="w-36 rounded-lg border border-white/15 bg-[#090a0f] px-2.5 py-1 text-xs font-mono text-white focus:border-amber-400 focus:outline-none"
-                                />
-                                <button
-                                  type="button"
-                                  disabled={mobileVerifyState.confirming}
-                                  onClick={() =>
-                                    void handleConfirmContactVerification("mobile")
-                                  }
-                                  className="rounded-lg bg-emerald-500 px-3 py-1 text-xs font-semibold text-slate-950 hover:bg-emerald-400 disabled:opacity-40"
-                                >
-                                  {mobileVerifyState.confirming
-                                    ? "Checking..."
-                                    : "Confirm Code"}
-                                </button>
-                              </div>
-                            ) : null}
-
-                            {mobileVerifyState.error ? (
-                              <p className="text-xs text-rose-400">
-                                {mobileVerifyState.error}
-                              </p>
-                            ) : null}
-                          </div>
-                        ) : null}
+                        <input
+                          type="tel"
+                          value={student.mobile}
+                          readOnly
+                          disabled
+                          aria-readonly="true"
+                          className="w-full cursor-not-allowed rounded-xl border border-white/10 bg-[#0e1118]/60 px-3 py-2 text-sm text-slate-400 opacity-75 focus:outline-none"
+                        />
                       </div>
 
                       <div className="grid gap-4 sm:grid-cols-2">
@@ -4740,6 +4477,7 @@ export function StudentDashboardClient({
               </div>
             ) : null}
           </main>
+          </div>
         </div>
       </div>
 

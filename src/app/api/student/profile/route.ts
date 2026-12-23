@@ -51,8 +51,39 @@ export async function PATCH(request: NextRequest) {
         ? String(body.academic_year ?? "").trim()
         : (ctx.student.academic_year ?? "");
     const academicYear = rawAcademicYear || null;
-    const mobile = normalizeMobile(String(body?.mobile ?? ctx.student.mobile));
-    const email = normalizeEmail(String(body?.email ?? ctx.student.email));
+
+    if (
+      body?.email !== undefined &&
+      normalizeEmail(String(body.email ?? "")) !== ctx.student.email
+    ) {
+      return NextResponse.json(
+        {
+          error: "Registered email address cannot be modified.",
+          fieldErrors: {
+            email: "Registered email address is locked and cannot be changed.",
+          },
+        },
+        { status: 403, headers: NO_STORE_CACHE_HEADERS }
+      );
+    }
+
+    if (
+      body?.mobile !== undefined &&
+      normalizeMobile(String(body.mobile ?? "")) !== ctx.student.mobile
+    ) {
+      return NextResponse.json(
+        {
+          error: "Registered mobile number cannot be modified.",
+          fieldErrors: {
+            mobile: "Registered mobile number is locked and cannot be changed.",
+          },
+        },
+        { status: 403, headers: NO_STORE_CACHE_HEADERS }
+      );
+    }
+
+    const mobile = ctx.student.mobile;
+    const email = ctx.student.email;
     const rawLinkedin =
       body?.linkedin_url !== undefined
         ? String(body.linkedin_url ?? "").trim()

@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import type { PublicRegistrationStatus } from "@/lib/registration-cycles";
 import { useAutoRefresh } from "@/hooks/useAutoRefresh";
+import { IstDateTimePicker } from "@/components/admin/IstDateTimePicker";
 
 interface CycleSummary {
   id: string;
@@ -355,8 +356,8 @@ export function RegistrationManagementPanel() {
             <span>Limit &amp; Reopening Schedule (IST)</span>
           </h3>
 
-          <div className="grid gap-4 sm:grid-cols-2">
-            <div>
+          <div className="grid gap-4 sm:grid-cols-3">
+            <div className="sm:col-span-1">
               <label
                 htmlFor="max-reg-limit"
                 className="block text-xs font-medium text-slate-300"
@@ -374,30 +375,17 @@ export function RegistrationManagementPanel() {
               />
             </div>
 
-            <div>
-              <label
-                htmlFor="next-open-ist"
-                className="block text-xs font-medium text-slate-300"
-              >
-                Next Opening Date &amp; Time (IST)
+            <div className="sm:col-span-2">
+              <label className="block text-xs font-medium text-slate-300">
+                Next Opening Date &amp; Time (IST — DD/MM/YYYY · 12h AM/PM)
               </label>
-              <div className="mt-1.5 flex gap-2">
-                <input
-                  id="next-open-ist"
-                  type="datetime-local"
+              <div className="mt-1.5">
+                <IstDateTimePicker
                   value={nextOpenInput}
-                  onChange={(e) => setNextOpenInput(e.target.value)}
-                  className="w-full rounded-xl border border-white/15 bg-[#0e1118] px-3 py-2 text-sm text-white focus:border-amber-300 focus:outline-none"
+                  onChange={setNextOpenInput}
+                  allowPast={false}
+                  disabled={saving}
                 />
-                {nextOpenInput ? (
-                  <button
-                    type="button"
-                    onClick={() => setNextOpenInput("")}
-                    className="shrink-0 rounded-xl border border-white/15 bg-white/[0.04] px-2.5 text-xs text-slate-300 hover:bg-white/[0.08]"
-                  >
-                    Clear
-                  </button>
-                ) : null}
               </div>
             </div>
           </div>
