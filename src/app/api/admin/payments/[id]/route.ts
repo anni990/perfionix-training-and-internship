@@ -85,6 +85,18 @@ export async function PATCH(
       );
     }
 
+    if (
+      action === "reject" &&
+      existing.payment_channel === "CASHFREE" &&
+      isConfirmedPaymentStatus(existing.status) &&
+      existing.verification_status === "APPROVED"
+    ) {
+      return NextResponse.json(
+        { error: "Successfully verified Cashfree payments cannot be rejected." },
+        { status: 409 }
+      );
+    }
+
     const now = new Date();
     const appOrigin =
       process.env.APP_URL?.trim().replace(/\/$/, "") ||

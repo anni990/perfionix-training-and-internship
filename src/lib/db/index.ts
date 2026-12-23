@@ -45,7 +45,16 @@ export async function ensureIndexes(mongo: MongoDb) {
             unique: Boolean(index.unique),
           });
       } catch (error) {
-        console.error(`Could not create index ${name}:`, (error as Error).message);
+        const code = (error as { code?: number }).code;
+        const message = error instanceof Error ? error.message : String(error);
+        // Existing databases may already have the same key pattern under MongoDB's default index name
+        if (
+          code !== 85 &&
+          code !== 86 &&
+          !message.includes("Index already exists with a different name")
+        ) {
+          console.error(`Could not create index ${name}:`, message);
+        }
       }
     })
   );

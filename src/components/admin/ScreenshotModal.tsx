@@ -83,6 +83,7 @@ export function ScreenshotModal({
     !isManual && isConfirmedPaymentStatus(payment.status);
   const isApproved = payment.verification_status === "APPROVED";
   const isRejected = payment.verification_status === "REJECTED";
+  const isVerifiedCashfree = !isManual && canApproveGateway && isApproved;
 
   return (
     <div
@@ -284,9 +285,17 @@ export function ScreenshotModal({
               {(isManual || canApproveGateway) && onReject ? (
                 <button
                   type="button"
-                  disabled={busy || isRejected}
-                  onClick={() => onReject(payment)}
-                  className="inline-flex items-center gap-1 rounded-lg bg-rose-500/20 px-3 py-1.5 text-xs font-semibold text-rose-300 ring-1 ring-rose-400/40 hover:bg-rose-500/30 disabled:opacity-40"
+                  disabled={busy || isRejected || isVerifiedCashfree}
+                  title={
+                    isVerifiedCashfree
+                      ? "Verified Cashfree payments cannot be rejected"
+                      : undefined
+                  }
+                  onClick={() => {
+                    if (isVerifiedCashfree) return;
+                    onReject(payment);
+                  }}
+                  className="inline-flex items-center gap-1 rounded-lg bg-rose-500/20 px-3 py-1.5 text-xs font-semibold text-rose-300 ring-1 ring-rose-400/40 hover:bg-rose-500/30 disabled:cursor-not-allowed disabled:opacity-40"
                 >
                   <X className="h-3.5 w-3.5" />
                   <span>Reject Payment</span>

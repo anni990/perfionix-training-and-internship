@@ -485,40 +485,42 @@ export function ModuleManagementSection({
           role="dialog"
           aria-modal="true"
           aria-label="Confirm module deletion"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
+          className="fixed inset-0 z-[100] flex items-center justify-center overflow-y-auto bg-black/75 p-4 backdrop-blur-sm"
         >
-          <div className="w-full max-w-md rounded-2xl border border-rose-500/30 bg-[#0e1118] p-5 shadow-2xl">
-            <div className="flex items-start justify-between gap-3">
-              <h3 className="text-sm font-bold text-white">
+          <div className="my-auto flex max-h-[calc(100dvh-2rem)] w-full max-w-md flex-col overflow-hidden rounded-2xl border border-rose-500/30 bg-[#0e1118] shadow-2xl">
+            <div className="flex shrink-0 items-start justify-between gap-3 border-b border-white/10 px-5 py-4">
+              <h3 className="min-w-0 break-words text-sm font-bold text-white">
                 Delete Module &ldquo;{confirmDeleteMod.name}&rdquo;?
               </h3>
               <button
                 type="button"
                 onClick={() => setConfirmDeleteMod(null)}
-                className="rounded-lg p-1 text-slate-400 hover:bg-white/10 hover:text-white"
+                className="shrink-0 rounded-lg p-1 text-slate-400 hover:bg-white/10 hover:text-white"
               >
                 <X className="h-4 w-4" />
               </button>
             </div>
 
-            {confirmDeleteMod.assignments_count > 0 ||
-            confirmDeleteMod.submissions_count > 0 ||
-            confirmDeleteMod.doubts_count > 0 ? (
-              <div className="mt-3 rounded-xl border border-amber-400/35 bg-amber-400/10 p-3 text-xs text-amber-200">
-                Cannot delete this module because it currently contains{" "}
-                <strong>{confirmDeleteMod.assignments_count}</strong> assignment(s),{" "}
-                <strong>{confirmDeleteMod.submissions_count}</strong> submission(s), and{" "}
-                <strong>{confirmDeleteMod.doubts_count}</strong> mentor doubt(s). Reassign or
-                remove linked items before deleting, or edit/rename the module instead.
-              </div>
-            ) : (
-              <p className="mt-2 text-xs text-slate-300">
-                This module has no assignments or student submissions and can be safely
-                deleted.
-              </p>
-            )}
+            <div className="perfionix-scrollbar min-h-0 flex-1 overflow-y-auto px-5 py-4">
+              {confirmDeleteMod.assignments_count > 0 ||
+              confirmDeleteMod.submissions_count > 0 ||
+              confirmDeleteMod.doubts_count > 0 ? (
+                <div className="rounded-xl border border-amber-400/35 bg-amber-400/10 p-3 text-xs text-amber-200">
+                  Cannot delete this module because it currently contains{" "}
+                  <strong>{confirmDeleteMod.assignments_count}</strong> assignment(s),{" "}
+                  <strong>{confirmDeleteMod.submissions_count}</strong> submission(s), and{" "}
+                  <strong>{confirmDeleteMod.doubts_count}</strong> mentor doubt(s). Reassign or
+                  remove linked items before deleting, or edit/rename the module instead.
+                </div>
+              ) : (
+                <p className="text-xs text-slate-300">
+                  This module has no assignments or student submissions and can be safely
+                  deleted.
+                </p>
+              )}
+            </div>
 
-            <div className="mt-4 flex justify-end gap-2">
+            <div className="flex shrink-0 flex-wrap justify-end gap-2 border-t border-white/10 px-5 py-3.5">
               <button
                 type="button"
                 onClick={() => setConfirmDeleteMod(null)}

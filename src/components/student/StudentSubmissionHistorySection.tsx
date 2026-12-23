@@ -336,7 +336,9 @@ export function StudentSubmissionHistorySection({
         </div>
       ) : (
         <div className="space-y-4">
-          {data!.items.map((sub) => {
+          <div className="rounded-2xl border border-white/10 bg-[#11131a]/90 p-3 backdrop-blur-xl sm:p-4">
+            <div className="perfionix-scrollbar h-[460px] space-y-3 overflow-y-auto overflow-x-hidden pr-1 sm:h-[520px]">
+              {data!.items.map((sub) => {
             const statusClass =
               sub.status === "GRADED"
                 ? "border-emerald-400/35 bg-emerald-400/15 text-emerald-300"
@@ -471,6 +473,8 @@ export function StudentSubmissionHistorySection({
               </div>
             );
           })}
+            </div>
+          </div>
 
           {data ? (
             <CompactPaginationBar
