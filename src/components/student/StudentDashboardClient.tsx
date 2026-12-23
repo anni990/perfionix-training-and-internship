@@ -50,6 +50,7 @@ import {
   SubmissionDetailsModal,
   type StudentSubmissionRecord,
 } from "@/components/student/SubmissionDetailsModal";
+import { ChangePasswordCard } from "@/components/student/ChangePasswordCard";
 import { CompactPaginationBar } from "@/components/training/CompactPaginationBar";
 import {
   getSubmissionStatusLabel,
@@ -2381,6 +2382,15 @@ export function StudentDashboardClient({
                     </button>
                   );
                 })}
+                <button
+                  type="button"
+                  onClick={handleLogout}
+                  disabled={loggingOut}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-rose-400/35 bg-rose-500/10 px-3 py-1.5 text-xs font-semibold text-rose-200 disabled:opacity-60"
+                >
+                  <LogOut className="h-3.5 w-3.5" />
+                  <span>{loggingOut ? "Signing out..." : "Logout"}</span>
+                </button>
               </div>
             ) : null}
           </header>
@@ -4462,6 +4472,8 @@ export function StudentDashboardClient({
                     </div>
                   </div>
                 )}
+
+                <ChangePasswordCard />
               </div>
             ) : null}
           </main>

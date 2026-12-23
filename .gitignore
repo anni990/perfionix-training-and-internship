@@ -23,3 +23,6 @@ yarn-error.log*
 /storage/
 /backups/
 .neon
+
+# student personal data
+/transactions.csv

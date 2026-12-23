@@ -3,7 +3,7 @@ import { getConfiguredProgramFeeInr } from "@/lib/cashfree";
 import { formatDateToIstDisplay } from "@/lib/ist-time";
 import { assignSequentialRegistrationIdTx } from "@/lib/registration-id";
 
-export const DEFAULT_MAX_REGISTRATION_LIMIT = 10;
+export const DEFAULT_MAX_REGISTRATION_LIMIT = 15;
 export const SEAT_RESERVATION_TTL_MINUTES = 10;
 
 export interface PublicRegistrationStatus {

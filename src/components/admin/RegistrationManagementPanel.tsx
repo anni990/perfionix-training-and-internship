@@ -74,7 +74,7 @@ export function RegistrationManagementPanel() {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
-  const [limitInput, setLimitInput] = useState<string>("10");
+  const [limitInput, setLimitInput] = useState<string>("15");
   const [nextOpenInput, setNextOpenInput] = useState<string>("");
   const [newCycleName, setNewCycleName] = useState<string>("");
   const [confirmNewCycle, setConfirmNewCycle] = useState(false);
@@ -423,7 +423,7 @@ export function RegistrationManagementPanel() {
               <span>Start New Registration Cycle</span>
             </h3>
             <p className="mt-1 text-xs leading-relaxed text-slate-400">
-              Resets seat availability to 0 / {limitInput || 10} for a fresh batch while preserving all previous student and payment records.
+              Resets seat availability to 0 / {limitInput || 15} for a fresh batch while preserving all previous student and payment records.
             </p>
 
             <div className="mt-3">
@@ -464,7 +464,7 @@ export function RegistrationManagementPanel() {
                     {
                       action: "new_cycle",
                       name: newCycleName.trim() || undefined,
-                      max_limit: Number(limitInput) || 10,
+                      max_limit: Number(limitInput) || 15,
                     },
                     "New registration cycle created and opened."
                   )
