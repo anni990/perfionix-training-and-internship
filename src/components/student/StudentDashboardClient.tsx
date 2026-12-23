@@ -50,6 +50,7 @@ import {
   SubmissionDetailsModal,
   type StudentSubmissionRecord,
 } from "@/components/student/SubmissionDetailsModal";
+import { ChangePasswordCard } from "@/components/student/ChangePasswordCard";
 import { CompactPaginationBar } from "@/components/training/CompactPaginationBar";
 import {
   getSubmissionStatusLabel,
@@ -2126,7 +2127,7 @@ export function StudentDashboardClient({
     <div className="neural-fallback-bg min-h-screen bg-[#090a0f] text-slate-100">
       <div className="flex min-h-screen">
         {/* Desktop Sidebar */}
-        <aside className="hidden w-64 shrink-0 flex-col justify-between border-r border-white/10 bg-[#0d0f16]/95 p-5 lg:flex">
+        <aside className="sticky top-0 hidden h-screen w-64 shrink-0 flex-col justify-between gap-4 self-start overflow-y-auto border-r border-white/10 bg-[#0d0f16]/95 p-5 lg:flex">
           <div className="space-y-6">
             <Link href="/" className="flex items-center gap-2.5">
               <Image
@@ -2202,7 +2203,7 @@ export function StudentDashboardClient({
             type="button"
             onClick={handleLogout}
             disabled={loggingOut}
-            className="flex w-full items-center justify-center gap-2 rounded-xl border border-white/15 bg-white/[0.04] px-4 py-2.5 text-xs font-semibold text-slate-200 transition hover:border-rose-500/40 hover:bg-rose-500/10 hover:text-rose-200"
+            className="flex w-full shrink-0 items-center justify-center gap-2 rounded-xl border border-white/15 bg-white/[0.04] px-4 py-2.5 text-xs font-semibold text-slate-200 transition hover:border-rose-500/40 hover:bg-rose-500/10 hover:text-rose-200"
           >
             <LogOut className="h-4 w-4" />
             <span>{loggingOut ? "Signing out..." : "Logout"}</span>
@@ -2411,6 +2412,15 @@ export function StudentDashboardClient({
                     </button>
                   );
                 })}
+                <button
+                  type="button"
+                  onClick={handleLogout}
+                  disabled={loggingOut}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-rose-400/35 bg-rose-500/10 px-3 py-1.5 text-xs font-semibold text-rose-200 disabled:opacity-60"
+                >
+                  <LogOut className="h-3.5 w-3.5" />
+                  <span>{loggingOut ? "Signing out..." : "Logout"}</span>
+                </button>
               </div>
             ) : null}
           </header>
@@ -4725,6 +4735,8 @@ export function StudentDashboardClient({
                     </div>
                   </div>
                 )}
+
+                <ChangePasswordCard />
               </div>
             ) : null}
           </main>
