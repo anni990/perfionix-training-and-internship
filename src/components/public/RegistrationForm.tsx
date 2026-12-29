@@ -118,6 +118,25 @@ export function RegistrationForm({
   const [regStatus, setRegStatus] = useState<PublicRegistrationStatus>(
     initialRegistrationStatus
   );
+
+  const activePricing = regStatus.pricing ?? {
+    originalPrice: 999,
+    discountedPrice: PROGRAM_CONFIG.feeInr,
+    discountPercentage: Math.max(
+      0,
+      Math.round(((999 - PROGRAM_CONFIG.feeInr) / 999) * 100)
+    ),
+    savingsAmount: Math.max(0, 999 - PROGRAM_CONFIG.feeInr),
+    discountEnabled: true,
+    marketingLabel: "Limited Time Offer",
+    finalPayableAmount: PROGRAM_CONFIG.feeInr,
+  };
+  const originalPriceDisplay = `₹${activePricing.originalPrice.toLocaleString("en-IN")}`;
+  const finalPayableDisplay = `₹${activePricing.finalPayableAmount.toLocaleString("en-IN")}`;
+  const savingsDisplay = `₹${activePricing.savingsAmount.toLocaleString("en-IN")}`;
+  const showPromoDiscount =
+    activePricing.discountEnabled &&
+    activePricing.originalPrice > activePricing.finalPayableAmount;
   const [gatewayConfig, setGatewayConfig] = useState<PublicPaymentGatewayConfig>(
     () =>
       initialGatewayConfig ?? {
@@ -1878,24 +1897,37 @@ export function RegistrationForm({
                 {/* Total Payable Pricing Display */}
                 <div className="mt-3 flex flex-col items-center gap-1.5">
                   <div className="flex flex-wrap items-baseline justify-center gap-2">
-                    <span
-                      className="text-sm font-medium text-slate-400 line-through sm:text-base"
-                      aria-label="Original price ₹999"
-                    >
-                      ₹999
-                    </span>
+                    {showPromoDiscount ? (
+                      <span
+                        className="text-sm font-medium text-slate-400 line-through sm:text-base"
+                        aria-label={`Original price ${originalPriceDisplay}`}
+                      >
+                        {originalPriceDisplay}
+                      </span>
+                    ) : null}
                     <span className="text-3xl font-bold leading-none text-amber-300">
-                      {PROGRAM_CONFIG.feeDisplay}
+                      {finalPayableDisplay}
                     </span>
                   </div>
-                  <div className="flex flex-wrap items-center justify-center gap-2">
-                    <span className="inline-flex items-center rounded-full border border-emerald-400/35 bg-emerald-400/15 px-2.5 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-emerald-300">
-                      50% OFF
-                    </span>
-                    <span className="text-xs font-medium text-emerald-400">
-                      You save ₹500
-                    </span>
-                  </div>
+                  {showPromoDiscount ? (
+                    <div className="flex flex-wrap items-center justify-center gap-2">
+                      {activePricing.discountPercentage > 0 ? (
+                        <span className="inline-flex items-center rounded-full border border-emerald-400/35 bg-emerald-400/15 px-2.5 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-emerald-300">
+                          {activePricing.discountPercentage}% OFF
+                        </span>
+                      ) : null}
+                      {activePricing.savingsAmount > 0 ? (
+                        <span className="text-xs font-medium text-emerald-400">
+                          You save {savingsDisplay}
+                        </span>
+                      ) : null}
+                      {activePricing.marketingLabel ? (
+                        <span className="inline-flex items-center rounded-full border border-rose-400/35 bg-rose-500/15 px-2.5 py-0.5 text-[11px] font-semibold text-rose-200">
+                          {activePricing.marketingLabel}
+                        </span>
+                      ) : null}
+                    </div>
+                  ) : null}
                 </div>
 
                 <div className="mx-auto mt-4 flex max-w-[260px] items-center justify-center overflow-hidden rounded-2xl border border-white/15 bg-black p-1.5 shadow-lg">
@@ -1911,7 +1943,7 @@ export function RegistrationForm({
 
                 <p className="mt-4 text-xs leading-relaxed text-slate-300">
                   Scan the QR code using your UPI application, complete the payment of{" "}
-                  {PROGRAM_CONFIG.feeDisplay}, and upload your payment screenshot for
+                  {finalPayableDisplay}, and upload your payment screenshot for
                   verification.
                 </p>
               </div>
@@ -2099,24 +2131,37 @@ export function RegistrationForm({
                     </span>
                     <div className="flex flex-col items-end gap-1.5 text-right">
                       <div className="flex flex-wrap items-baseline justify-end gap-2">
-                        <span
-                          className="text-sm font-medium text-slate-400 line-through sm:text-base"
-                          aria-label="Original price ₹999"
-                        >
-                          ₹999
-                        </span>
+                        {showPromoDiscount ? (
+                          <span
+                            className="text-sm font-medium text-slate-400 line-through sm:text-base"
+                            aria-label={`Original price ${originalPriceDisplay}`}
+                          >
+                            {originalPriceDisplay}
+                          </span>
+                        ) : null}
                         <span className="text-2xl font-bold leading-none text-amber-300">
-                          {PROGRAM_CONFIG.feeDisplay}
+                          {finalPayableDisplay}
                         </span>
                       </div>
-                      <div className="flex flex-wrap items-center justify-end gap-2">
-                        <span className="inline-flex items-center rounded-full border border-emerald-400/35 bg-emerald-400/15 px-2.5 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-emerald-300">
-                          50% OFF
-                        </span>
-                        <span className="text-xs font-medium text-emerald-400">
-                          You save ₹500
-                        </span>
-                      </div>
+                      {showPromoDiscount ? (
+                        <div className="flex flex-wrap items-center justify-end gap-2">
+                          {activePricing.discountPercentage > 0 ? (
+                            <span className="inline-flex items-center rounded-full border border-emerald-400/35 bg-emerald-400/15 px-2.5 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-emerald-300">
+                              {activePricing.discountPercentage}% OFF
+                            </span>
+                          ) : null}
+                          {activePricing.savingsAmount > 0 ? (
+                            <span className="text-xs font-medium text-emerald-400">
+                              You save {savingsDisplay}
+                            </span>
+                          ) : null}
+                          {activePricing.marketingLabel ? (
+                            <span className="inline-flex items-center rounded-full border border-rose-400/35 bg-rose-500/15 px-2.5 py-0.5 text-[11px] font-semibold text-rose-200">
+                              {activePricing.marketingLabel}
+                            </span>
+                          ) : null}
+                        </div>
+                      ) : null}
                     </div>
                   </div>
                 </div>
@@ -2132,7 +2177,7 @@ export function RegistrationForm({
                   </p>
                   <p className="mt-1 text-amber-100/90">
                     Only <strong>₹1</strong> will be charged at Cashfree checkout
-                    instead of the regular {PROGRAM_CONFIG.feeDisplay} program fee.
+                    instead of the regular {finalPayableDisplay} program fee.
                     Restricted to authorized testers; ₹1 test payments do not confirm
                     regular paid student registrations.
                   </p>

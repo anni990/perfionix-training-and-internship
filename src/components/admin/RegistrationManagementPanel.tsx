@@ -11,9 +11,11 @@ import {
   PlusCircle,
   RefreshCw,
   Settings2,
+  Tag,
   Unlock,
   Users,
 } from "lucide-react";
+import type { PricingConfigSnapshot } from "@/lib/pricing";
 import type { PublicRegistrationStatus } from "@/lib/registration-cycles";
 import { useAutoRefresh } from "@/hooks/useAutoRefresh";
 import { IstDateTimePicker } from "@/components/admin/IstDateTimePicker";
@@ -61,6 +63,7 @@ interface CycleStudentRow {
 
 interface AdminRegistrationResponse {
   activeStatus: PublicRegistrationStatus;
+  pricing?: PricingConfigSnapshot;
   activeNextOpenInput: string;
   cycles: CycleSummary[];
   selectedCycleId: string;
@@ -76,6 +79,10 @@ export function RegistrationManagementPanel() {
 
   const [limitInput, setLimitInput] = useState<string>("15");
   const [nextOpenInput, setNextOpenInput] = useState<string>("");
+  const [originalPriceInput, setOriginalPriceInput] = useState<string>("999");
+  const [discountedPriceInput, setDiscountedPriceInput] = useState<string>("499");
+  const [marketingLabelInput, setMarketingLabelInput] = useState<string>("Limited Time Offer");
+  const [discountEnabledInput, setDiscountEnabledInput] = useState<boolean>(true);
   const [newCycleName, setNewCycleName] = useState<string>("");
   const [confirmNewCycle, setConfirmNewCycle] = useState(false);
 
@@ -85,6 +92,12 @@ export function RegistrationManagementPanel() {
       if (syncInputs) {
         setLimitInput(String(payload.activeStatus.maxLimit));
         setNextOpenInput(payload.activeNextOpenInput || "");
+        if (payload.pricing) {
+          setOriginalPriceInput(String(payload.pricing.originalPrice));
+          setDiscountedPriceInput(String(payload.pricing.discountedPrice));
+          setMarketingLabelInput(payload.pricing.marketingLabel || "Limited Time Offer");
+          setDiscountEnabledInput(Boolean(payload.pricing.discountEnabled));
+        }
       }
     },
     []
@@ -485,6 +498,190 @@ export function RegistrationManagementPanel() {
           )}
         </div>
       </div>
+
+      {/* Promotional Pricing & Discount Configuration */}
+      {(() => {
+        const orig = Number(originalPriceInput);
+        const disc = Number(discountedPriceInput);
+        const previewPct =
+          discountEnabledInput &&
+          Number.isFinite(orig) &&
+          orig > 0 &&
+          Number.isFinite(disc) &&
+          disc > 0 &&
+          disc <= orig
+            ? Math.round(((orig - disc) / orig) * 100)
+            : 0;
+        const previewSavings =
+          discountEnabledInput &&
+          Number.isFinite(orig) &&
+          Number.isFinite(disc) &&
+          orig > disc
+            ? Math.round((orig - disc) * 100) / 100
+            : 0;
+
+        return (
+          <div className="space-y-4 rounded-xl border border-white/10 bg-[#090a0f] p-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h3 className="flex items-center gap-2 text-sm font-semibold text-white">
+                  <Tag className="h-4 w-4 text-emerald-300" />
+                  <span>Promotional Pricing &amp; Discount Configuration</span>
+                </h3>
+                <p className="mt-0.5 text-xs text-slate-400">
+                  Configure original price, discounted payable amount, and promotional label. Cashfree and QR always charge only the Final Payable amount.
+                </p>
+              </div>
+
+              <label className="inline-flex cursor-pointer items-center gap-2.5 rounded-xl border border-white/10 bg-[#0e1118] px-3 py-2 text-xs font-medium text-slate-200">
+                <input
+                  type="checkbox"
+                  checked={discountEnabledInput}
+                  onChange={(e) => setDiscountEnabledInput(e.target.checked)}
+                  className="h-4 w-4 rounded border-white/20 bg-[#090a0f] text-amber-400 focus:ring-amber-400"
+                />
+                <span>
+                  {discountEnabledInput
+                    ? "Promotional Discount Enabled"
+                    : "Promotional Discount Disabled"}
+                </span>
+              </label>
+            </div>
+
+            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+              <div>
+                <label
+                  htmlFor="orig-price-input"
+                  className="block text-xs font-medium text-slate-300"
+                >
+                  Original Price (₹) *
+                </label>
+                <input
+                  id="orig-price-input"
+                  type="number"
+                  min={1}
+                  step="1"
+                  value={originalPriceInput}
+                  onChange={(e) => setOriginalPriceInput(e.target.value)}
+                  className="mt-1.5 w-full rounded-xl border border-white/15 bg-[#0e1118] px-3 py-2 text-sm text-white focus:border-amber-300 focus:outline-none"
+                />
+              </div>
+
+              <div>
+                <label
+                  htmlFor="disc-price-input"
+                  className="block text-xs font-medium text-slate-300"
+                >
+                  {discountEnabledInput
+                    ? "Discounted / Payable Price (₹) *"
+                    : "Payable Price (₹) *"}
+                </label>
+                <input
+                  id="disc-price-input"
+                  type="number"
+                  min={1}
+                  step="1"
+                  value={discountedPriceInput}
+                  onChange={(e) => setDiscountedPriceInput(e.target.value)}
+                  className="mt-1.5 w-full rounded-xl border border-white/15 bg-[#0e1118] px-3 py-2 text-sm text-white focus:border-amber-300 focus:outline-none"
+                />
+              </div>
+
+              <div>
+                <label
+                  htmlFor="marketing-label-input"
+                  className="block text-xs font-medium text-slate-300"
+                >
+                  Marketing Label
+                </label>
+                <input
+                  id="marketing-label-input"
+                  type="text"
+                  maxLength={80}
+                  disabled={!discountEnabledInput}
+                  placeholder="Limited Time Offer"
+                  value={marketingLabelInput}
+                  onChange={(e) => setMarketingLabelInput(e.target.value)}
+                  className="mt-1.5 w-full rounded-xl border border-white/15 bg-[#0e1118] px-3 py-2 text-sm text-white placeholder-slate-500 focus:border-amber-300 focus:outline-none disabled:opacity-50"
+                />
+              </div>
+
+              <div className="flex flex-col justify-between rounded-xl border border-white/10 bg-[#0e1118] p-3">
+                <span className="text-[11px] font-medium text-slate-400">
+                  Live Discount Preview
+                </span>
+                {discountEnabledInput ? (
+                  <div className="mt-1 flex flex-wrap items-center gap-2">
+                    <span className="text-xs text-slate-400 line-through">
+                      ₹{Number.isFinite(orig) ? orig : 0}
+                    </span>
+                    <span className="text-base font-bold text-amber-300">
+                      ₹{Number.isFinite(disc) ? disc : 0}
+                    </span>
+                    <span className="rounded-full border border-emerald-400/35 bg-emerald-400/15 px-2 py-0.5 text-[10px] font-bold text-emerald-300">
+                      {previewPct}% OFF
+                    </span>
+                  </div>
+                ) : (
+                  <div className="mt-1 flex items-center gap-2">
+                    <span className="text-base font-bold text-amber-300">
+                      ₹{Number.isFinite(disc) ? disc : 0}
+                    </span>
+                    <span className="text-[11px] text-slate-400">
+                      Standard Pricing
+                    </span>
+                  </div>
+                )}
+                {discountEnabledInput && previewSavings > 0 ? (
+                  <span className="mt-0.5 text-[11px] text-emerald-300">
+                    Saves ₹{previewSavings} · {marketingLabelInput || "Limited Time Offer"}
+                  </span>
+                ) : null}
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+              <p className="text-[11px] text-slate-400">
+                Existing pending or completed payment records retain their original amounts.
+              </p>
+              <button
+                type="button"
+                disabled={saving}
+                onClick={() => {
+                  if (!Number.isFinite(orig) || orig <= 0) {
+                    setError("Original Price must be greater than zero.");
+                    return;
+                  }
+                  if (!Number.isFinite(disc) || disc <= 0) {
+                    setError("Discounted / Payable Price must be greater than zero.");
+                    return;
+                  }
+                  if (discountEnabledInput && disc > orig) {
+                    setError(
+                      "Discounted Price cannot exceed Original Price when promotional pricing is enabled."
+                    );
+                    return;
+                  }
+                  void runMutation(
+                    {
+                      action: "update_pricing",
+                      originalPrice: orig,
+                      discountedPrice: disc,
+                      discountEnabled: discountEnabledInput,
+                      marketingLabel: marketingLabelInput.trim() || "Limited Time Offer",
+                    },
+                    "Promotional pricing configuration updated."
+                  );
+                }}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-amber-400 px-4 py-2 text-xs font-semibold text-slate-950 transition hover:bg-amber-300 disabled:opacity-50"
+              >
+                {saving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}
+                <span>Save Pricing</span>
+              </button>
+            </div>
+          </div>
+        );
+      })()}
 
       {/* Registration Cycles History + Per-Cycle Students */}
       <div className="grid gap-5 lg:grid-cols-12">

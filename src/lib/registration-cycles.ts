@@ -1,6 +1,7 @@
 import { db, type RegistrationCycle, type Transaction } from "@/lib/db";
 import { getConfiguredProgramFeeInr } from "@/lib/cashfree";
 import { formatDateToIstDisplay } from "@/lib/ist-time";
+import { getEffectivePricingConfig, type PricingConfigSnapshot } from "@/lib/pricing";
 import { assignSequentialRegistrationIdTx } from "@/lib/registration-id";
 
 export const DEFAULT_MAX_REGISTRATION_LIMIT = 15;
@@ -21,6 +22,7 @@ export interface PublicRegistrationStatus {
   nextOpenAt: string | null;
   nextOpenAtIst: string | null;
   lowSeatWarning: boolean;
+  pricing?: PricingConfigSnapshot;
 }
 
 export interface CycleSnapshot {
@@ -261,7 +263,8 @@ export async function syncPendingCashfreeApprovalsInCycleTx(
       continue;
     }
 
-    if (Number(p.amount) < minFee) continue;
+    const expectedMinFee = Number(p.discounted_price ?? minFee);
+    if (Number(p.amount) < expectedMinFee) continue;
 
     const belongsToActiveCycle = p.student.cycle_id === cycleId;
 
@@ -472,6 +475,7 @@ export function buildPublicRegistrationStatus(
 
 export async function getPublicRegistrationStatus(): Promise<PublicRegistrationStatus> {
   const now = new Date();
+  const pricing = await getEffectivePricingConfig();
   const latest = await db.registrationCycle.findFirst({
     orderBy: { cycle_number: "desc" },
   });
@@ -480,7 +484,7 @@ export async function getPublicRegistrationStatus(): Promise<PublicRegistrationS
     const snapshot = await runCycleTransaction((tx) =>
       reconcileCycleStateTx(tx, now)
     );
-    return buildPublicRegistrationStatus(snapshot);
+    return { ...buildPublicRegistrationStatus(snapshot), pricing };
   }
 
   const cashfreeActive = await isCashfreeGatewayActiveInTx(db);
@@ -554,16 +558,19 @@ export async function getPublicRegistrationStatus(): Promise<PublicRegistrationS
     const snapshot = await runCycleTransaction((tx) =>
       reconcileCycleStateTx(tx, new Date())
     );
-    return buildPublicRegistrationStatus(snapshot);
+    return { ...buildPublicRegistrationStatus(snapshot), pricing };
   }
 
-  return buildPublicRegistrationStatus({
-    cycle: latest,
-    confirmedCount: counts.confirmedCount,
-    reservedCount: counts.reservedCount,
-    occupiedCount: counts.occupiedCount,
-    availableSeats: Math.max(0, latest.max_limit - counts.occupiedCount),
-  });
+  return {
+    ...buildPublicRegistrationStatus({
+      cycle: latest,
+      confirmedCount: counts.confirmedCount,
+      reservedCount: counts.reservedCount,
+      occupiedCount: counts.occupiedCount,
+      availableSeats: Math.max(0, latest.max_limit - counts.occupiedCount),
+    }),
+    pricing,
+  };
 }
 
 export function getReservationExpiryDate(now: Date = new Date()): Date {

@@ -3,6 +3,13 @@ import { NextRequest, NextResponse } from "next/server";
 import { NO_STORE_CACHE_HEADERS } from "@/lib/app-version";
 import { getAdminSession } from "@/lib/auth";
 import { db } from "@/lib/db";
+import {
+  cleanupRemovedModulePdfs,
+  normalizeModuleReferenceMaterials,
+  normalizeModuleSubtopics,
+  validateModuleReferenceMaterials,
+  validateModuleSubtopics,
+} from "@/lib/training-modules";
 
 export const dynamic = "force-dynamic";
 
@@ -86,6 +93,37 @@ export async function PATCH(
       );
     }
 
+    const prevSubtopics = normalizeModuleSubtopics(
+      (existing as { subtopics?: unknown }).subtopics
+    );
+    const prevRefs = normalizeModuleReferenceMaterials(
+      (existing as { reference_materials?: unknown }).reference_materials
+    );
+
+    let nextSubtopics = prevSubtopics;
+    if (body.subtopics !== undefined) {
+      const subRes = validateModuleSubtopics(body.subtopics);
+      if (!subRes.ok) {
+        return NextResponse.json(
+          { error: subRes.error },
+          { status: 400, headers: NO_STORE_CACHE_HEADERS }
+        );
+      }
+      nextSubtopics = subRes.items;
+    }
+
+    let nextRefs = prevRefs;
+    if (body.reference_materials !== undefined) {
+      const refRes = validateModuleReferenceMaterials(body.reference_materials);
+      if (!refRes.ok) {
+        return NextResponse.json(
+          { error: refRes.error },
+          { status: 400, headers: NO_STORE_CACHE_HEADERS }
+        );
+      }
+      nextRefs = refRes.items;
+    }
+
     const updated = await db.$transaction(async (tx) => {
       const saved = await tx.trainingModule.update({
         where: { id },
@@ -93,6 +131,8 @@ export async function PATCH(
           name: nextName,
           description: nextDescription,
           details: nextDetails,
+          subtopics: nextSubtopics,
+          reference_materials: nextRefs,
         },
       });
 
@@ -161,6 +201,16 @@ export async function PATCH(
       return saved;
     });
 
+    // Clean up any PDFs removed or replaced during module edit
+    const keptUrls = new Set<string>();
+    for (const s of nextSubtopics) {
+      if (s.pdf_url) keptUrls.add(s.pdf_url);
+    }
+    for (const r of nextRefs) {
+      if (r.pdf_url) keptUrls.add(r.pdf_url);
+    }
+    await cleanupRemovedModulePdfs([...prevSubtopics, ...prevRefs], keptUrls);
+
     for (const p of ["/admin/training", "/student/dashboard"]) {
       try {
         revalidatePath(p);
@@ -225,41 +275,80 @@ export async function DELETE(
       );
     }
 
-    const [linkedAssignments, doubtsCount] = await Promise.all([
-      db.assignment.findMany({
-        where: {
-          OR: [
-            { module_id: id },
-            { module_name: { equals: existing.name, mode: "insensitive" } },
-          ],
-        },
-        select: {
-          id: true,
-          _count: { select: { submissions: true } },
-        },
-      }),
-      db.mentorDoubt.count({
-        where: {
-          module_name: { equals: existing.name, mode: "insensitive" },
-        },
-      }),
-    ]);
+    const [linkedActiveAssignments, pendingDoubts, existingStudents] =
+      await Promise.all([
+        db.assignment.findMany({
+          where: {
+            is_archived: false,
+            OR: [
+              { module_id: id },
+              { module_name: { equals: existing.name, mode: "insensitive" } },
+            ],
+          },
+          select: {
+            id: true,
+            _count: { select: { submissions: true } },
+          },
+        }),
+        db.mentorDoubt.findMany({
+          where: {
+            status: "PENDING",
+            module_name: { equals: existing.name, mode: "insensitive" },
+          },
+          select: {
+            id: true,
+            student_id: true,
+          },
+        }),
+        db.student.findMany({
+          select: { id: true },
+        }),
+      ]);
 
-    const submissionsCount = linkedAssignments.reduce(
+    const validStudentIds = new Set(existingStudents.map((s) => s.id));
+    const activeDoubtsCount = pendingDoubts.filter((d) =>
+      validStudentIds.has(d.student_id)
+    ).length;
+
+    const submissionsCount = linkedActiveAssignments.reduce(
       (sum, a) => sum + a._count.submissions,
       0
     );
 
-    if (linkedAssignments.length > 0 || submissionsCount > 0 || doubtsCount > 0) {
+    if (
+      linkedActiveAssignments.length > 0 ||
+      submissionsCount > 0 ||
+      activeDoubtsCount > 0
+    ) {
       return NextResponse.json(
         {
-          error: `Cannot delete "${existing.name}" because it has ${linkedAssignments.length} assignment(s), ${submissionsCount} student submission(s), and ${doubtsCount} mentor doubt(s) linked to it.`,
+          error: `Cannot delete "${existing.name}" because it has ${linkedActiveAssignments.length} active assignment(s), ${submissionsCount} student submission(s), and ${activeDoubtsCount} pending mentor doubt(s) linked to it.`,
         },
         { status: 409, headers: NO_STORE_CACHE_HEADERS }
       );
     }
 
-    await db.trainingModule.delete({ where: { id } });
+    await db.$transaction(async (tx) => {
+      // Preserve historical archived assignments & meetings while unlinking module_id
+      await tx.assignment.updateMany({
+        where: { module_id: id },
+        data: { module_id: null },
+      });
+      await tx.trainingMeeting.updateMany({
+        where: { module_id: id },
+        data: { module_id: null },
+      });
+      await tx.trainingModule.delete({ where: { id } });
+    });
+
+    // Clean up module PDFs from storage after DB deletion succeeds
+    const prevSubtopics = normalizeModuleSubtopics(
+      (existing as { subtopics?: unknown }).subtopics
+    );
+    const prevRefs = normalizeModuleReferenceMaterials(
+      (existing as { reference_materials?: unknown }).reference_materials
+    );
+    await cleanupRemovedModulePdfs([...prevSubtopics, ...prevRefs], new Set());
 
     for (const p of ["/admin/training", "/student/dashboard"]) {
       try {

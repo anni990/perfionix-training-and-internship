@@ -57,6 +57,10 @@ import {
   isSubmissionLate,
   paginateList,
 } from "@/lib/submission-helpers";
+import type {
+  ModuleReferenceResource,
+  ModuleSubtopicResource,
+} from "@/lib/training-modules";
 import {
   PaginatedAssignmentDropdown,
   buildCompactPagination,
@@ -78,7 +82,6 @@ import {
 import {
   BRANCH_OPTIONS,
   PROGRAM_CONFIG,
-  SAMPLE_CURRICULUM_MODULES,
 } from "@/config/program";
 import { useAutoRefresh } from "@/hooks/useAutoRefresh";
 import {
@@ -215,6 +218,7 @@ interface DashboardPayload {
     id: string;
     title: string;
     description: string;
+    module_id?: string | null;
     module_name: string;
     published_at: string;
     deadline: string | null;
@@ -247,6 +251,8 @@ interface DashboardPayload {
     description: string;
     details: string;
     sort_order: number;
+    subtopics?: ModuleSubtopicResource[];
+    reference_materials?: ModuleReferenceResource[];
   }>;
   doubts: Array<{
     id: string;
@@ -406,6 +412,7 @@ export function StudentDashboardClient({
     }
   }, [tasksComingSoonMode, activeTab]);
   const [tasksFilter, setTasksFilter] = useState<"ALL" | "PENDING" | "COMPLETED">("ALL");
+  const [selectedTimelineTaskId, setSelectedTimelineTaskId] = useState<string>("");
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [copiedLinkId, setCopiedLinkId] = useState<string | null>(null);
   const [lightboxUrl, setLightboxUrl] = useState<string | null>(null);
@@ -566,6 +573,10 @@ export function StudentDashboardClient({
         if (prev && payload.assignments.some((a) => a.id === prev)) return prev;
         return payload.assignments[0]?.id ?? "";
       });
+      setDoubtAssignmentId((prev) => {
+        if (prev && payload.assignments.some((a) => a.id === prev)) return prev;
+        return "";
+      });
       if (payload.modules && payload.modules.length > 0) {
         setDoubtModule((prev) => {
           if (payload.modules!.some((m) => m.name === prev)) return prev;
@@ -632,17 +643,31 @@ export function StudentDashboardClient({
   );
 
   useEffect(() => {
-    if (typeof window === "undefined" || !("BroadcastChannel" in window)) {
+    if (typeof window === "undefined") {
       return;
     }
-    const channel = new BroadcastChannel(TRAINING_BROADCAST_CHANNEL);
-    channel.onmessage = (event) => {
-      if (event.data?.type === "TRAINING_UPDATED") {
+    const onStorage = (event: StorageEvent) => {
+      if (event.key === "perfionix_training_sync") {
         void handleStudentAutoSync();
       }
     };
+    window.addEventListener("storage", onStorage);
+    let channel: BroadcastChannel | null = null;
+    if ("BroadcastChannel" in window) {
+      try {
+        channel = new BroadcastChannel(TRAINING_BROADCAST_CHANNEL);
+        channel.onmessage = (event) => {
+          if (event.data?.type === "TRAINING_UPDATED") {
+            void handleStudentAutoSync();
+          }
+        };
+      } catch {
+        // Ignore restricted context
+      }
+    }
     return () => {
-      channel.close();
+      window.removeEventListener("storage", onStorage);
+      channel?.close();
     };
   }, [handleStudentAutoSync]);
 
@@ -1976,7 +2001,13 @@ export function StudentDashboardClient({
     );
 
     if (chronologicalAssignments.length > 0) {
+      const dynamicMods = dashboard.modules ?? [];
       for (const a of chronologicalAssignments) {
+        const matchedModule = dynamicMods.find(
+          (m) =>
+            (a.module_id && m.id === a.module_id) ||
+            m.name.trim().toLowerCase() === a.module_name.trim().toLowerCase()
+        );
         const sub = a.submission;
         const status: TaskTimelineItem["status"] =
           sub?.status === "GRADED"
@@ -2015,20 +2046,28 @@ export function StudentDashboardClient({
                 : "Submit Task",
           assignmentId: a.id,
           attachments: a.attachments,
+          moduleId: matchedModule?.id,
+          subtopics: matchedModule?.subtopics ?? [],
+          referenceMaterials: matchedModule?.reference_materials ?? [],
         });
       }
     } else {
-      // Show official 7-stage curriculum roadmap cleanly when batch assignments have not started yet
-      for (const mod of SAMPLE_CURRICULUM_MODULES) {
+      // Show live dynamic modules from MongoDB when batch assignments have not started yet
+      const dynamicMods = dashboard.modules ?? [];
+      for (let i = 0; i < dynamicMods.length; i++) {
+        const mod = dynamicMods[i];
         items.push({
-          id: `module-${mod.number}`,
+          id: `module-${mod.id}`,
           phase: "MODULE",
-          stageLabel: `Module ${mod.number}`,
-          title: mod.title,
-          subtitle: mod.summary,
+          stageLabel: `Module ${i + 1}`,
+          title: mod.name,
+          subtitle: mod.description || "Active training module",
           status: "PENDING",
           statusLabel: "Curriculum Stage",
-          metaText: mod.topics.join(" · "),
+          metaText: mod.details || mod.description || "Active curriculum module",
+          moduleId: mod.id,
+          subtopics: mod.subtopics ?? [],
+          referenceMaterials: mod.reference_materials ?? [],
         });
       }
     }
@@ -2047,30 +2086,6 @@ export function StudentDashboardClient({
         meetingLink: m.meeting_link,
       });
     }
-
-    const allAssignmentsCompleted =
-      dashboard.summary.totalAssignments > 0 &&
-      dashboard.summary.completedAssignments === dashboard.summary.totalAssignments &&
-      chronologicalAssignments.every((a) => a.submission?.status === "GRADED");
-
-    items.push({
-      id: "end-capstone",
-      phase: "END",
-      stageLabel: "End · Program Completion",
-      title: "AI/ML Capstone & Final Evaluation",
-      subtitle: allAssignmentsCompleted
-        ? "All published batch assignments have been submitted and graded."
-        : "Complete and get graded on all published batch assignments from start to finish to wrap up the training track.",
-      status: allAssignmentsCompleted
-        ? "COMPLETED"
-        : dashboard.summary.completedAssignments > 0
-          ? "SUBMITTED"
-          : "PENDING",
-      statusLabel: allAssignmentsCompleted
-        ? "Completed"
-        : `${dashboard.summary.completedAssignments}/${dashboard.summary.totalAssignments} Assignments Submitted`,
-      metaText: "Final Training Milestone",
-    });
 
     return items;
   })();
@@ -2853,26 +2868,32 @@ export function StudentDashboardClient({
                   </div>
                 </div>
 
-                {/* Vertical Start-to-End Timeline */}
-                <div className="relative space-y-4 pl-6 before:absolute before:bottom-4 before:left-[11px] before:top-4 before:w-0.5 before:bg-gradient-to-b before:from-amber-400/70 before:via-cyan-400/50 before:to-emerald-400/60">
-                  {filteredTimelineTasks.map((task, idx) => (
-                    <TaskRoadmapCard
-                      key={task.id}
-                      index={idx}
-                      task={task}
-                      onSelectAssignment={(assignmentId) => {
-                        const match = dashboard.assignments.find(
-                          (a) => a.id === assignmentId
-                        );
-                        setSelectedAssignmentId(assignmentId);
-                        setGithubUrlInput(match?.submission?.github_url || "");
-                        setBranchInput(match?.submission?.branch_name || "main");
-                        setNoteInput(match?.submission?.note || "");
-                        setActiveTab("github");
-                      }}
-                      onPreviewAttachment={(att) => setPreviewDoc(att)}
-                    />
-                  ))}
+                {/* Scrollable Vertical Start-to-End Timeline Container */}
+                <div className="rounded-2xl border border-white/10 bg-[#0b0e16]/75 p-3 sm:p-4">
+                  <div className="perfionix-scrollbar max-h-[380px] overflow-y-auto overflow-x-hidden scroll-smooth overscroll-contain touch-pan-y pr-1.5 sm:max-h-[440px]">
+                    <div className="relative space-y-4 pl-6 before:absolute before:bottom-4 before:left-[11px] before:top-4 before:w-0.5 before:bg-gradient-to-b before:from-amber-400/70 before:via-cyan-400/50 before:to-emerald-400/60">
+                      {filteredTimelineTasks.map((task, idx) => (
+                        <TaskRoadmapCard
+                          key={task.id}
+                          index={idx}
+                          task={task}
+                          isSelected={selectedTimelineTaskId === task.id}
+                          onSelectCard={(taskId) => setSelectedTimelineTaskId(taskId)}
+                          onSelectAssignment={(assignmentId) => {
+                            const match = dashboard.assignments.find(
+                              (a) => a.id === assignmentId
+                            );
+                            setSelectedAssignmentId(assignmentId);
+                            setGithubUrlInput(match?.submission?.github_url || "");
+                            setBranchInput(match?.submission?.branch_name || "main");
+                            setNoteInput(match?.submission?.note || "");
+                            setActiveTab("github");
+                          }}
+                          onPreviewAttachment={(att) => setPreviewDoc(att)}
+                        />
+                      ))}
+                    </div>
+                  </div>
                 </div>
               </div>
               )

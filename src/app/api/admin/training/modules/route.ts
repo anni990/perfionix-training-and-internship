@@ -6,6 +6,8 @@ import { db } from "@/lib/db";
 import {
   ensureDefaultTrainingModules,
   listDynamicTrainingModules,
+  validateModuleReferenceMaterials,
+  validateModuleSubtopics,
 } from "@/lib/training-modules";
 
 export const dynamic = "force-dynamic";
@@ -87,6 +89,22 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    const subtopicsRes = validateModuleSubtopics(body?.subtopics);
+    if (!subtopicsRes.ok) {
+      return NextResponse.json(
+        { error: subtopicsRes.error },
+        { status: 400, headers: NO_STORE_CACHE_HEADERS }
+      );
+    }
+
+    const refsRes = validateModuleReferenceMaterials(body?.reference_materials);
+    if (!refsRes.ok) {
+      return NextResponse.json(
+        { error: refsRes.error },
+        { status: 400, headers: NO_STORE_CACHE_HEADERS }
+      );
+    }
+
     const maxSort = await db.trainingModule.aggregate({
       _max: { sort_order: true },
     });
@@ -98,6 +116,8 @@ export async function POST(request: NextRequest) {
         description,
         details,
         sort_order: nextOrder,
+        subtopics: subtopicsRes.items,
+        reference_materials: refsRes.items,
       },
     });
 

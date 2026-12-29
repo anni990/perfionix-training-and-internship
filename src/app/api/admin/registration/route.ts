@@ -3,6 +3,11 @@ import { getAdminSession } from "@/lib/auth";
 import { formatDateToIstDisplay, formatIsoToIstInputValue, parseIstInputToDate } from "@/lib/ist-time";
 import { db } from "@/lib/db";
 import {
+  getEffectivePricingConfig,
+  updatePricingConfig,
+  validatePricingInput,
+} from "@/lib/pricing";
+import {
   buildPublicRegistrationStatus,
   countOccupiedSeatsInCycle,
   reconcileCycleStateTx,
@@ -82,8 +87,11 @@ async function loadAdminRegistrationPayload(selectedCycleId?: string | null) {
     orderBy: { created_at: "asc" },
   });
 
+  const pricing = await getEffectivePricingConfig();
+
   return {
     activeStatus,
+    pricing,
     activeNextOpenInput: formatIsoToIstInputValue(activeStatus.nextOpenAt),
     cycles: cycleSummaries,
     selectedCycleId: targetCycleId,
@@ -130,6 +138,27 @@ export async function PATCH(request: NextRequest) {
     const body = await request.json().catch(() => ({}));
     const action = String(body?.action ?? "update_settings").trim();
     const now = new Date();
+
+    if (action === "update_pricing") {
+      const validated = validatePricingInput({
+        originalPrice: body?.originalPrice,
+        discountedPrice: body?.discountedPrice,
+        discountEnabled: body?.discountEnabled,
+        marketingLabel: body?.marketingLabel,
+      });
+      if (!validated.ok) {
+        return NextResponse.json({ error: validated.error }, { status: 400 });
+      }
+      await updatePricingConfig({
+        originalPrice: validated.data.originalPrice,
+        discountedPrice: validated.data.discountedPrice,
+        discountEnabled: validated.data.discountEnabled,
+        marketingLabel: validated.data.marketingLabel,
+        updatedBy: session.email,
+      });
+      const payload = await loadAdminRegistrationPayload();
+      return NextResponse.json(payload);
+    }
 
     const result = await runCycleTransaction(async (tx) => {
       const snapshot = await reconcileCycleStateTx(tx, now);

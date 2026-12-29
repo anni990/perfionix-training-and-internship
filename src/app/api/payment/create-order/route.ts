@@ -8,6 +8,7 @@ import {
   isAuthorizedLiveTester,
 } from "@/lib/cashfree";
 import { getPublicPaymentGatewayConfig } from "@/lib/payment-gateway";
+import { getEffectivePricingConfig } from "@/lib/pricing";
 import {
   attachCheckoutSessionCookie,
   getCheckoutSessionFromRequest,
@@ -119,8 +120,12 @@ export async function POST(request: NextRequest) {
       resolvedCheckoutId = undefined;
     }
 
-    const { amount: authoritativeAmount, isTestPayment } =
+    const { amount: testOrEnvAmount, isTestPayment } =
       getEffectiveCheckoutAmount();
+    const pricing = await getEffectivePricingConfig();
+    const authoritativeAmount = isTestPayment
+      ? testOrEnvAmount
+      : pricing.finalPayableAmount;
 
     // =========================================================================
     // PATH A: Temporary PendingRegistrationCheckout (zero permanent Student yet)
@@ -318,6 +323,10 @@ export async function POST(request: NextRequest) {
           cashfree_order_id: cfOrder.order_id,
           payment_session_id: cfOrder.payment_session_id,
           amount: authoritativeAmount,
+          original_price: pricing.originalPrice,
+          discounted_price: pricing.discountedPrice,
+          discount_percentage: pricing.discountPercentage,
+          marketing_label: pricing.discountEnabled ? pricing.marketingLabel : null,
           currency: "INR",
           status: "Pending",
           is_test_payment: isTestPayment,
@@ -568,6 +577,10 @@ export async function POST(request: NextRequest) {
         cashfree_order_id: cfOrder.order_id,
         payment_session_id: cfOrder.payment_session_id,
         amount: authoritativeAmount,
+        original_price: pricing.originalPrice,
+        discounted_price: pricing.discountedPrice,
+        discount_percentage: pricing.discountPercentage,
+        marketing_label: pricing.discountEnabled ? pricing.marketingLabel : null,
         currency: "INR",
         status: "Pending",
         is_test_payment: isTestPayment,

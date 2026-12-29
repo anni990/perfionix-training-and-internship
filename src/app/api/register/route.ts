@@ -8,9 +8,9 @@ import {
   storeResume,
 } from "@/lib/cloudinary";
 import {
-  getConfiguredProgramFeeInr,
   getEffectiveCheckoutAmount,
 } from "@/lib/cashfree";
+import { getEffectivePricingConfig } from "@/lib/pricing";
 import { getPublicPaymentGatewayConfig } from "@/lib/payment-gateway";
 import {
   attachCheckoutSessionCookie,
@@ -412,7 +412,8 @@ export async function POST(request: NextRequest) {
     const passwordHash = await bcrypt.hash(rawPassword, 12);
 
     const effectiveCheckout = getEffectiveCheckoutAmount();
-    const manualFeeInr = getConfiguredProgramFeeInr();
+    const pricing = await getEffectivePricingConfig();
+    const manualFeeInr = pricing.finalPayableAmount;
 
     const commonProfileData = {
       student_name: payload.student_name,
@@ -459,6 +460,10 @@ export async function POST(request: NextRequest) {
             payment_channel: "MANUAL_QR",
             payment_method: "MANUAL_QR",
             amount: manualFeeInr,
+            original_price: pricing.originalPrice,
+            discounted_price: pricing.discountedPrice,
+            discount_percentage: pricing.discountPercentage,
+            marketing_label: pricing.discountEnabled ? pricing.marketingLabel : null,
             currency: "INR",
             status: "PENDING_VERIFICATION",
             verification_status: "PENDING",

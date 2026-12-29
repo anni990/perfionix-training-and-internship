@@ -38,9 +38,12 @@ export async function reconcileCashfreePaymentInDb(input: ReconcileInput) {
     });
 
     if (existing) {
+      const expectedPayable = Number(
+        existing.discounted_price ?? getConfiguredProgramFeeInr()
+      );
       const isQualifiedFullPayment =
         !existing.is_test_payment &&
-        Number(existing.amount) >= getConfiguredProgramFeeInr();
+        Number(existing.amount) >= expectedPayable;
 
       // Never allow a later failed/pending event to overwrite an already successful payment
       // Auto-approve regardless of later admin gateway toggle changes so in-flight payments never fail to complete
@@ -141,10 +144,13 @@ export async function reconcileCashfreePaymentInDb(input: ReconcileInput) {
           },
         });
 
+        const expectedPayable = Number(
+          updatedPayment.discounted_price ?? getConfiguredProgramFeeInr()
+        );
         const isQualifiedAutoApprove =
           existing.payment_channel === "CASHFREE" &&
           !existing.is_test_payment &&
-          Number(updatedPayment.amount) >= getConfiguredProgramFeeInr();
+          Number(updatedPayment.amount) >= expectedPayable;
 
         if (isQualifiedAutoApprove) {
           const approval = await approvePaymentAndAllocateSeatTx(tx, {
@@ -433,6 +439,10 @@ export async function reconcileCashfreePaymentInDb(input: ReconcileInput) {
               cashfree_payment_id: updatedOrder.cashfree_payment_id,
               payment_session_id: updatedOrder.payment_session_id,
               amount: updatedOrder.amount,
+              original_price: updatedOrder.original_price,
+              discounted_price: updatedOrder.discounted_price,
+              discount_percentage: updatedOrder.discount_percentage,
+              marketing_label: updatedOrder.marketing_label,
               currency: updatedOrder.currency,
               status: "Success",
               verification_status: "PENDING",
@@ -465,9 +475,12 @@ export async function reconcileCashfreePaymentInDb(input: ReconcileInput) {
         },
       });
 
+      const expectedPayable = Number(
+        updatedOrder.discounted_price ?? getConfiguredProgramFeeInr()
+      );
       const isQualifiedAutoApprove =
         !updatedOrder.is_test_payment &&
-        Number(updatedOrder.amount) >= getConfiguredProgramFeeInr();
+        Number(updatedOrder.amount) >= expectedPayable;
 
       if (isQualifiedAutoApprove) {
         const approval = await approvePaymentAndAllocateSeatTx(tx, {

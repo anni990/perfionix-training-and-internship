@@ -1,3 +1,4 @@
+import crypto from "node:crypto";
 import { revalidatePath } from "next/cache";
 import { db, type Transaction } from "@/lib/db";
 import { deleteAssignmentDocument } from "@/lib/cloudinary";
@@ -79,42 +80,289 @@ export async function ensureDefaultTrainingModules(): Promise<void> {
   }
 }
 
+export interface ModuleSubtopicResource {
+  id: string;
+  name: string;
+  resource_title: string | null;
+  pdf_url: string | null;
+  pdf_public_id: string | null;
+  pdf_filename: string | null;
+  pdf_size_bytes: number | null;
+  external_url: string | null;
+}
+
+export interface ModuleReferenceResource {
+  id: string;
+  type: "PDF" | "LINK";
+  title: string;
+  pdf_url: string | null;
+  pdf_public_id: string | null;
+  pdf_filename: string | null;
+  pdf_size_bytes: number | null;
+  external_url: string | null;
+  created_at: string;
+}
+
+function isValidHttpUrl(raw: string): boolean {
+  try {
+    const parsed = new URL(raw);
+    return parsed.protocol === "http:" || parsed.protocol === "https:";
+  } catch {
+    return false;
+  }
+}
+
+export function normalizeModuleSubtopics(raw: unknown): ModuleSubtopicResource[] {
+  if (!Array.isArray(raw)) return [];
+  const out: ModuleSubtopicResource[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== "object") continue;
+    const obj = item as Record<string, unknown>;
+    const name = String(obj.name ?? "").trim();
+    if (!name) continue;
+    out.push({
+      id: String(obj.id ?? "").trim() || `sub_${crypto.randomUUID().slice(0, 12)}`,
+      name: name.slice(0, 140),
+      resource_title: obj.resource_title
+        ? String(obj.resource_title).trim().slice(0, 160) || null
+        : null,
+      pdf_url: obj.pdf_url ? String(obj.pdf_url).trim() || null : null,
+      pdf_public_id: obj.pdf_public_id
+        ? String(obj.pdf_public_id).trim() || null
+        : null,
+      pdf_filename: obj.pdf_filename
+        ? String(obj.pdf_filename).trim().slice(0, 180) || null
+        : null,
+      pdf_size_bytes:
+        typeof obj.pdf_size_bytes === "number" && Number.isFinite(obj.pdf_size_bytes)
+          ? Math.max(0, Math.round(obj.pdf_size_bytes))
+          : null,
+      external_url: obj.external_url
+        ? String(obj.external_url).trim() || null
+        : null,
+    });
+  }
+  return out;
+}
+
+export function validateModuleSubtopics(
+  raw: unknown
+): { ok: true; items: ModuleSubtopicResource[] } | { ok: false; error: string } {
+  if (raw === undefined) return { ok: true, items: [] };
+  if (!Array.isArray(raw)) {
+    return { ok: false, error: "Subtopics payload must be an array." };
+  }
+  const items: ModuleSubtopicResource[] = [];
+  for (let i = 0; i < raw.length; i++) {
+    const item = raw[i];
+    if (!item || typeof item !== "object") {
+      return { ok: false, error: `Subtopic #${i + 1} is invalid.` };
+    }
+    const obj = item as Record<string, unknown>;
+    const name = String(obj.name ?? "").trim();
+    if (name.length < 2 || name.length > 140) {
+      return {
+        ok: false,
+        error: `Subtopic #${i + 1} name must be between 2 and 140 characters.`,
+      };
+    }
+    const externalUrl = String(obj.external_url ?? "").trim();
+    if (externalUrl && !isValidHttpUrl(externalUrl)) {
+      return {
+        ok: false,
+        error: `Subtopic "${name}" has an invalid external URL (must start with http:// or https://).`,
+      };
+    }
+    items.push({
+      id: String(obj.id ?? "").trim() || `sub_${crypto.randomUUID().slice(0, 12)}`,
+      name,
+      resource_title: String(obj.resource_title ?? "").trim().slice(0, 160) || null,
+      pdf_url: String(obj.pdf_url ?? "").trim() || null,
+      pdf_public_id: String(obj.pdf_public_id ?? "").trim() || null,
+      pdf_filename: String(obj.pdf_filename ?? "").trim().slice(0, 180) || null,
+      pdf_size_bytes:
+        typeof obj.pdf_size_bytes === "number" && Number.isFinite(obj.pdf_size_bytes)
+          ? Math.max(0, Math.round(obj.pdf_size_bytes))
+          : null,
+      external_url: externalUrl || null,
+    });
+  }
+  return { ok: true, items };
+}
+
+export function normalizeModuleReferenceMaterials(
+  raw: unknown
+): ModuleReferenceResource[] {
+  if (!Array.isArray(raw)) return [];
+  const out: ModuleReferenceResource[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== "object") continue;
+    const obj = item as Record<string, unknown>;
+    const title = String(obj.title ?? "").trim();
+    if (!title) continue;
+    const type = obj.type === "LINK" ? "LINK" : "PDF";
+    out.push({
+      id: String(obj.id ?? "").trim() || `ref_${crypto.randomUUID().slice(0, 12)}`,
+      type,
+      title: title.slice(0, 160),
+      pdf_url: obj.pdf_url ? String(obj.pdf_url).trim() || null : null,
+      pdf_public_id: obj.pdf_public_id
+        ? String(obj.pdf_public_id).trim() || null
+        : null,
+      pdf_filename: obj.pdf_filename
+        ? String(obj.pdf_filename).trim().slice(0, 180) || null
+        : null,
+      pdf_size_bytes:
+        typeof obj.pdf_size_bytes === "number" && Number.isFinite(obj.pdf_size_bytes)
+          ? Math.max(0, Math.round(obj.pdf_size_bytes))
+          : null,
+      external_url: obj.external_url
+        ? String(obj.external_url).trim() || null
+        : null,
+      created_at:
+        typeof obj.created_at === "string" && obj.created_at
+          ? obj.created_at
+          : new Date().toISOString(),
+    });
+  }
+  return out;
+}
+
+export function validateModuleReferenceMaterials(
+  raw: unknown
+): { ok: true; items: ModuleReferenceResource[] } | { ok: false; error: string } {
+  if (raw === undefined) return { ok: true, items: [] };
+  if (!Array.isArray(raw)) {
+    return { ok: false, error: "Reference materials payload must be an array." };
+  }
+  const items: ModuleReferenceResource[] = [];
+  for (let i = 0; i < raw.length; i++) {
+    const item = raw[i];
+    if (!item || typeof item !== "object") {
+      return { ok: false, error: `Reference material #${i + 1} is invalid.` };
+    }
+    const obj = item as Record<string, unknown>;
+    const type = obj.type === "LINK" ? "LINK" : obj.type === "PDF" ? "PDF" : null;
+    if (!type) {
+      return {
+        ok: false,
+        error: `Reference material #${i + 1} must have type PDF or LINK.`,
+      };
+    }
+    const title = String(obj.title ?? "").trim();
+    if (title.length < 1 || title.length > 160) {
+      return {
+        ok: false,
+        error: `Reference material #${i + 1} title must be between 1 and 160 characters.`,
+      };
+    }
+    const pdfUrl = String(obj.pdf_url ?? "").trim() || null;
+    const externalUrl = String(obj.external_url ?? "").trim() || null;
+    if (type === "PDF" && !pdfUrl) {
+      return {
+        ok: false,
+        error: `Reference PDF "${title}" is missing an uploaded PDF file.`,
+      };
+    }
+    if (type === "LINK") {
+      if (!externalUrl || !isValidHttpUrl(externalUrl)) {
+        return {
+          ok: false,
+          error: `Reference link "${title}" must have a valid http:// or https:// URL.`,
+        };
+      }
+    }
+    items.push({
+      id: String(obj.id ?? "").trim() || `ref_${crypto.randomUUID().slice(0, 12)}`,
+      type,
+      title,
+      pdf_url: type === "PDF" ? pdfUrl : null,
+      pdf_public_id:
+        type === "PDF" ? String(obj.pdf_public_id ?? "").trim() || null : null,
+      pdf_filename:
+        type === "PDF"
+          ? String(obj.pdf_filename ?? "").trim().slice(0, 180) || null
+          : null,
+      pdf_size_bytes:
+        type === "PDF" &&
+        typeof obj.pdf_size_bytes === "number" &&
+        Number.isFinite(obj.pdf_size_bytes)
+          ? Math.max(0, Math.round(obj.pdf_size_bytes))
+          : null,
+      external_url: type === "LINK" ? externalUrl : null,
+      created_at:
+        typeof obj.created_at === "string" && obj.created_at
+          ? obj.created_at
+          : new Date().toISOString(),
+    });
+  }
+  return { ok: true, items };
+}
+
+export async function cleanupRemovedModulePdfs(
+  previousPdfs: Array<{ pdf_url?: string | null; pdf_public_id?: string | null }>,
+  keptUrls: Set<string>
+) {
+  for (const item of previousPdfs) {
+    if (item.pdf_url && !keptUrls.has(item.pdf_url)) {
+      await deleteAssignmentDocument(item.pdf_url, item.pdf_public_id ?? null);
+    }
+  }
+}
+
 export async function listDynamicTrainingModules() {
   await ensureDefaultTrainingModules();
 
-  const modules = await db.trainingModule.findMany({
-    orderBy: [{ sort_order: "asc" }, { created_at: "asc" }],
-    include: {
-      assignments: {
+  const [modules, activeAssignments, pendingDoubts, existingStudents] =
+    await Promise.all([
+      db.trainingModule.findMany({
+        orderBy: [{ sort_order: "asc" }, { created_at: "asc" }],
+      }),
+      db.assignment.findMany({
+        where: { is_archived: false },
         select: {
           id: true,
+          module_id: true,
+          module_name: true,
           _count: {
             select: { submissions: true },
           },
         },
-      },
-    },
-  });
+      }),
+      db.mentorDoubt.findMany({
+        where: { status: "PENDING" },
+        select: {
+          module_name: true,
+          student_id: true,
+        },
+      }),
+      db.student.findMany({
+        select: { id: true },
+      }),
+    ]);
 
-  // Also check doubts/legacy name matches for accurate delete guard
-  const doubtsByModule = await db.mentorDoubt.groupBy({
-    by: ["module_name"],
-    _count: { _all: true },
-  });
+  const validStudentIds = new Set(existingStudents.map((s) => s.id));
   const doubtMap = new Map<string, number>();
-  for (const row of doubtsByModule) {
-    if (row.module_name) {
-      doubtMap.set(row.module_name.trim().toLowerCase(), row._count._all);
+  for (const row of pendingDoubts) {
+    if (row.module_name && validStudentIds.has(row.student_id)) {
+      const key = row.module_name.trim().toLowerCase();
+      doubtMap.set(key, (doubtMap.get(key) ?? 0) + 1);
     }
   }
 
   return modules.map((mod) => {
-    const assignmentsCount = mod.assignments.length;
-    const submissionsCount = mod.assignments.reduce(
+    const modNameLower = mod.name.trim().toLowerCase();
+    const linkedActive = activeAssignments.filter(
+      (a) =>
+        a.module_id === mod.id ||
+        (!a.module_id && a.module_name.trim().toLowerCase() === modNameLower)
+    );
+    const assignmentsCount = linkedActive.length;
+    const submissionsCount = linkedActive.reduce(
       (sum, a) => sum + a._count.submissions,
       0
     );
-    const doubtsCount = doubtMap.get(mod.name.trim().toLowerCase()) ?? 0;
+    const doubtsCount = doubtMap.get(modNameLower) ?? 0;
 
     return {
       id: mod.id,
@@ -125,6 +373,10 @@ export async function listDynamicTrainingModules() {
       assignments_count: assignmentsCount,
       submissions_count: submissionsCount,
       doubts_count: doubtsCount,
+      subtopics: normalizeModuleSubtopics((mod as { subtopics?: unknown }).subtopics),
+      reference_materials: normalizeModuleReferenceMaterials(
+        (mod as { reference_materials?: unknown }).reference_materials
+      ),
       created_at: mod.created_at.toISOString(),
       updated_at: mod.updated_at.toISOString(),
     };

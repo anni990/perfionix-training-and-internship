@@ -13,6 +13,11 @@ import {
   Trash2,
   X,
 } from "lucide-react";
+import { ModuleResourcesEditor } from "@/components/admin/ModuleResourcesEditor";
+import type {
+  ModuleReferenceResource,
+  ModuleSubtopicResource,
+} from "@/lib/training-modules";
 
 export interface DynamicTrainingModule {
   id: string;
@@ -23,6 +28,8 @@ export interface DynamicTrainingModule {
   assignments_count: number;
   submissions_count: number;
   doubts_count: number;
+  subtopics?: ModuleSubtopicResource[];
+  reference_materials?: ModuleReferenceResource[];
   created_at: string;
   updated_at: string;
 }
@@ -45,11 +52,15 @@ export function ModuleManagementSection({
   const [nameInput, setNameInput] = useState("");
   const [descInput, setDescInput] = useState("");
   const [detailsInput, setDetailsInput] = useState("");
+  const [subtopicsInput, setSubtopicsInput] = useState<ModuleSubtopicResource[]>([]);
+  const [refsInput, setRefsInput] = useState<ModuleReferenceResource[]>([]);
 
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editName, setEditName] = useState("");
   const [editDesc, setEditDesc] = useState("");
   const [editDetails, setEditDetails] = useState("");
+  const [editSubtopics, setEditSubtopics] = useState<ModuleSubtopicResource[]>([]);
+  const [editRefs, setEditRefs] = useState<ModuleReferenceResource[]>([]);
 
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [confirmDeleteMod, setConfirmDeleteMod] =
@@ -71,6 +82,8 @@ export function ModuleManagementSection({
           name: nameInput.trim(),
           description: descInput.trim(),
           details: detailsInput.trim(),
+          subtopics: subtopicsInput,
+          reference_materials: refsInput,
         }),
       });
       const body = await res.json().catch(() => ({}));
@@ -81,6 +94,8 @@ export function ModuleManagementSection({
       setNameInput("");
       setDescInput("");
       setDetailsInput("");
+      setSubtopicsInput([]);
+      setRefsInput([]);
       onNotice(`Module "${body.module?.name}" added successfully.`);
       onBroadcast();
       await onRefresh();
@@ -96,6 +111,8 @@ export function ModuleManagementSection({
     setEditName(mod.name);
     setEditDesc(mod.description);
     setEditDetails(mod.details);
+    setEditSubtopics(mod.subtopics ?? []);
+    setEditRefs(mod.reference_materials ?? []);
     onError("");
   };
 
@@ -114,6 +131,8 @@ export function ModuleManagementSection({
           name: editName.trim(),
           description: editDesc.trim(),
           details: editDetails.trim(),
+          subtopics: editSubtopics,
+          reference_materials: editRefs,
         }),
       });
       const body = await res.json().catch(() => ({}));
@@ -263,6 +282,15 @@ export function ModuleManagementSection({
           />
         </div>
 
+        <ModuleResourcesEditor
+          subtopics={subtopicsInput}
+          referenceMaterials={refsInput}
+          onChangeSubtopics={setSubtopicsInput}
+          onChangeReferenceMaterials={setRefsInput}
+          onUploadError={onError}
+          disabled={busyKey === "add-module"}
+        />
+
         <button
           type="submit"
           disabled={busyKey === "add-module"}
@@ -358,6 +386,15 @@ export function ModuleManagementSection({
                       />
                     </div>
 
+                    <ModuleResourcesEditor
+                      subtopics={editSubtopics}
+                      referenceMaterials={editRefs}
+                      onChangeSubtopics={setEditSubtopics}
+                      onChangeReferenceMaterials={setEditRefs}
+                      onUploadError={onError}
+                      disabled={busyKey === `edit-mod-${mod.id}`}
+                    />
+
                     <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
                       <span className="text-[11px] text-slate-400">
                         Renaming automatically updates all {mod.assignments_count} linked assignment(s).
@@ -418,7 +455,17 @@ export function ModuleManagementSection({
                         </span>
                         {mod.doubts_count > 0 ? (
                           <span className="rounded-full border border-white/10 bg-white/[0.04] px-2.5 py-0.5 text-slate-300">
-                            Doubts: {mod.doubts_count}
+                            Pending Doubts: {mod.doubts_count}
+                          </span>
+                        ) : null}
+                        {(mod.subtopics?.length ?? 0) > 0 ? (
+                          <span className="rounded-full border border-amber-400/25 bg-amber-400/10 px-2.5 py-0.5 text-amber-200">
+                            Subtopics: {mod.subtopics?.length}
+                          </span>
+                        ) : null}
+                        {(mod.reference_materials?.length ?? 0) > 0 ? (
+                          <span className="rounded-full border border-emerald-400/25 bg-emerald-400/10 px-2.5 py-0.5 text-emerald-200">
+                            References: {mod.reference_materials?.length}
                           </span>
                         ) : null}
                       </div>
@@ -507,9 +554,9 @@ export function ModuleManagementSection({
               confirmDeleteMod.doubts_count > 0 ? (
                 <div className="rounded-xl border border-amber-400/35 bg-amber-400/10 p-3 text-xs text-amber-200">
                   Cannot delete this module because it currently contains{" "}
-                  <strong>{confirmDeleteMod.assignments_count}</strong> assignment(s),{" "}
+                  <strong>{confirmDeleteMod.assignments_count}</strong> active assignment(s),{" "}
                   <strong>{confirmDeleteMod.submissions_count}</strong> submission(s), and{" "}
-                  <strong>{confirmDeleteMod.doubts_count}</strong> mentor doubt(s). Reassign or
+                  <strong>{confirmDeleteMod.doubts_count}</strong> pending mentor doubt(s). Reassign or
                   remove linked items before deleting, or edit/rename the module instead.
                 </div>
               ) : (

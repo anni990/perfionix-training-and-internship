@@ -443,7 +443,13 @@ export function TrainingManagementPanel() {
   }, []);
 
   const broadcastTrainingUpdate = useCallback(() => {
-    if (typeof window === "undefined" || !("BroadcastChannel" in window)) {
+    if (typeof window === "undefined") return;
+    try {
+      window.localStorage.setItem("perfionix_training_sync", String(Date.now()));
+    } catch {
+      // Ignore storage restriction
+    }
+    if (!("BroadcastChannel" in window)) {
       return;
     }
     try {
@@ -454,6 +460,33 @@ export function TrainingManagementPanel() {
       // Ignore cross-tab broadcast errors on restricted contexts
     }
   }, []);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === "perfionix_training_sync") {
+        void fetchOverview(true);
+      }
+    };
+    window.addEventListener("storage", onStorage);
+    let channel: BroadcastChannel | null = null;
+    if ("BroadcastChannel" in window) {
+      try {
+        channel = new BroadcastChannel(TRAINING_BROADCAST_CHANNEL);
+        channel.onmessage = (event) => {
+          if (event.data?.type === "TRAINING_UPDATED") {
+            void fetchOverview(true);
+          }
+        };
+      } catch {
+        // Ignore restricted context
+      }
+    }
+    return () => {
+      window.removeEventListener("storage", onStorage);
+      channel?.close();
+    };
+  }, [fetchOverview]);
 
   const assignmentDropdownItems = useMemo<AssignmentDropdownOption[]>(
     () =>
