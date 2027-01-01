@@ -58,6 +58,7 @@ import {
   paginateList,
 } from "@/lib/submission-helpers";
 import type {
+  ModulePracticeQuestion,
   ModuleReferenceResource,
   ModuleSubtopicResource,
 } from "@/lib/training-modules";
@@ -253,6 +254,7 @@ interface DashboardPayload {
     sort_order: number;
     subtopics?: ModuleSubtopicResource[];
     reference_materials?: ModuleReferenceResource[];
+    practice_questions?: ModulePracticeQuestion[];
   }>;
   doubts: Array<{
     id: string;
@@ -2049,6 +2051,7 @@ export function StudentDashboardClient({
           moduleId: matchedModule?.id,
           subtopics: matchedModule?.subtopics ?? [],
           referenceMaterials: matchedModule?.reference_materials ?? [],
+          practiceQuestions: matchedModule?.practice_questions ?? [],
         });
       }
     } else {
@@ -2068,6 +2071,7 @@ export function StudentDashboardClient({
           moduleId: mod.id,
           subtopics: mod.subtopics ?? [],
           referenceMaterials: mod.reference_materials ?? [],
+          practiceQuestions: mod.practice_questions ?? [],
         });
       }
     }

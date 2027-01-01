@@ -325,6 +325,7 @@ export const models = {
       sort_order: byDefault(int(), 0),
       subtopics: byDefault(json(), []),
       reference_materials: byDefault(json(), []),
+      practice_questions: byDefault(json(), []),
       created_at: createdAt(),
       updated_at: updatedAt(),
     },

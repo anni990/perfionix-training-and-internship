@@ -10,10 +10,13 @@ import {
   ExternalLink,
   FileText,
   FolderGit2,
+  HelpCircle,
+  Lightbulb,
   Paperclip,
 } from "lucide-react";
 import type { PreviewableDocument } from "@/components/admin/DocumentPreviewModal";
 import type {
+  ModulePracticeQuestion,
   ModuleReferenceResource,
   ModuleSubtopicResource,
 } from "@/lib/training-modules";
@@ -34,6 +37,7 @@ export interface TaskTimelineItem {
   moduleId?: string;
   subtopics?: ModuleSubtopicResource[];
   referenceMaterials?: ModuleReferenceResource[];
+  practiceQuestions?: ModulePracticeQuestion[];
 }
 
 function renderTextWithClickableLinks(text: string) {
@@ -105,6 +109,9 @@ export function TaskRoadmapCard({
   onPreviewAttachment?: (attachment: PreviewableDocument) => void;
 }) {
   const [expanded, setExpanded] = useState(false);
+  const [subtopicsExpanded, setSubtopicsExpanded] = useState(false);
+  const [questionsExpanded, setQuestionsExpanded] = useState(false);
+  const [revealedHints, setRevealedHints] = useState<Record<string, boolean>>({});
   const [isOverflowing, setIsOverflowing] = useState(false);
   const descRef = useRef<HTMLParagraphElement | null>(null);
 
@@ -320,7 +327,10 @@ export function TaskRoadmapCard({
                 </span>
               </div>
               <div className="divide-y divide-white/10">
-                {task.subtopics.map((sub) => {
+                {(subtopicsExpanded
+                  ? task.subtopics
+                  : task.subtopics.slice(0, 2)
+                ).map((sub) => {
                   const hasPdf = Boolean(sub.pdf_url);
                   const hasLink = Boolean(sub.external_url);
                   const pdfName = sub.pdf_filename || `${sub.name}.pdf`;
@@ -380,6 +390,31 @@ export function TaskRoadmapCard({
                   );
                 })}
               </div>
+              {task.subtopics.length > 2 ? (
+                <div className="border-t border-white/10 bg-white/[0.02] px-3 py-1.5">
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onSelectCard?.(task.id);
+                      setSubtopicsExpanded((prev) => !prev);
+                    }}
+                    aria-expanded={subtopicsExpanded}
+                    className="inline-flex items-center gap-1 rounded-lg border border-amber-400/30 bg-amber-400/10 px-2.5 py-1 text-[11px] font-semibold text-amber-300 transition hover:bg-amber-400/20"
+                  >
+                    <span>
+                      {subtopicsExpanded
+                        ? "View Less"
+                        : `View More (+${task.subtopics.length - 2} more)`}
+                    </span>
+                    {subtopicsExpanded ? (
+                      <ChevronUp className="h-3.5 w-3.5" />
+                    ) : (
+                      <ChevronDown className="h-3.5 w-3.5" />
+                    )}
+                  </button>
+                </div>
+              ) : null}
             </div>
           ) : null}
 
@@ -487,6 +522,116 @@ export function TaskRoadmapCard({
               </div>
             </div>
           ) : null}
+
+          {task.practiceQuestions && task.practiceQuestions.length > 0 ? (() => {
+            const hasMoreQuestions = task.practiceQuestions.length > 2;
+            const hasLongQuestionText = task.practiceQuestions.some(
+              (pq) => pq.question.trim().length > 100 || pq.question.includes("\n")
+            );
+            const showQuestionsToggle = hasMoreQuestions || hasLongQuestionText;
+
+            return (
+              <div
+                onClick={(e) => e.stopPropagation()}
+                className="mt-2 rounded-xl border border-white/10 bg-[#090a0f]/75 overflow-hidden"
+              >
+                <div className="flex items-center justify-between border-b border-white/10 px-3 py-2 bg-white/[0.02]">
+                  <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-cyan-300">
+                    <HelpCircle className="h-3.5 w-3.5" />
+                    Practice Questions
+                  </span>
+                  <span className="rounded-full border border-white/10 bg-white/5 px-2 py-0.5 text-[10px] font-semibold text-slate-300">
+                    {task.practiceQuestions.length}
+                  </span>
+                </div>
+                <div className="divide-y divide-white/10">
+                  {(questionsExpanded
+                    ? task.practiceQuestions
+                    : task.practiceQuestions.slice(0, 2)
+                  ).map((pq, qIdx) => {
+                    const diffBadge =
+                      pq.difficulty === "HARD"
+                        ? "border-rose-400/30 bg-rose-400/10 text-rose-300"
+                        : pq.difficulty === "EASY"
+                          ? "border-emerald-400/30 bg-emerald-400/10 text-emerald-300"
+                          : "border-amber-400/30 bg-amber-400/10 text-amber-300";
+                    const hintOpen = Boolean(revealedHints[pq.id]);
+                    return (
+                      <div key={pq.id} className="space-y-1.5 px-3 py-2.5 text-xs">
+                        <div className="flex flex-wrap items-start justify-between gap-2">
+                          <p
+                            className={`min-w-0 flex-1 whitespace-pre-line break-words font-medium text-slate-100 ${
+                              questionsExpanded ? "" : "line-clamp-2"
+                            }`}
+                          >
+                            <span className="mr-1.5 font-mono text-[11px] font-bold text-cyan-300">
+                              Q{qIdx + 1}.
+                            </span>
+                            {renderTextWithClickableLinks(pq.question)}
+                          </p>
+                          <span
+                            className={`shrink-0 rounded-full border px-2 py-0.5 text-[10px] font-semibold uppercase ${diffBadge}`}
+                          >
+                            {pq.difficulty}
+                          </span>
+                        </div>
+                        {pq.hint ? (
+                          <div>
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setRevealedHints((prev) => ({
+                                  ...prev,
+                                  [pq.id]: !prev[pq.id],
+                                }));
+                              }}
+                              className="inline-flex items-center gap-1 text-[11px] font-semibold text-amber-300 hover:underline"
+                            >
+                              <Lightbulb className="h-3 w-3" />
+                              <span>{hintOpen ? "Hide Hint" : "Show Hint"}</span>
+                            </button>
+                            {hintOpen ? (
+                              <p className="mt-1 rounded-lg border border-amber-400/20 bg-amber-400/5 px-2.5 py-1.5 text-[11px] text-amber-100 whitespace-pre-line break-words">
+                                {renderTextWithClickableLinks(pq.hint)}
+                              </p>
+                            ) : null}
+                          </div>
+                        ) : null}
+                      </div>
+                    );
+                  })}
+                </div>
+                {showQuestionsToggle ? (
+                  <div className="border-t border-white/10 bg-white/[0.02] px-3 py-1.5">
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onSelectCard?.(task.id);
+                        setQuestionsExpanded((prev) => !prev);
+                      }}
+                      aria-expanded={questionsExpanded}
+                      className="inline-flex items-center gap-1 rounded-lg border border-cyan-400/30 bg-cyan-400/10 px-2.5 py-1 text-[11px] font-semibold text-cyan-300 transition hover:bg-cyan-400/20"
+                    >
+                      <span>
+                        {questionsExpanded
+                          ? "View Less"
+                          : hasMoreQuestions
+                            ? `View More (+${task.practiceQuestions.length - 2} more)`
+                            : "View More"}
+                      </span>
+                      {questionsExpanded ? (
+                        <ChevronUp className="h-3.5 w-3.5" />
+                      ) : (
+                        <ChevronDown className="h-3.5 w-3.5" />
+                      )}
+                    </button>
+                  </div>
+                ) : null}
+              </div>
+            );
+          })() : null}
         </div>
       </article>
     </div>

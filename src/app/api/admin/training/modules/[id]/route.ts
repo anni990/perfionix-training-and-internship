@@ -5,8 +5,10 @@ import { getAdminSession } from "@/lib/auth";
 import { db } from "@/lib/db";
 import {
   cleanupRemovedModulePdfs,
+  normalizeModulePracticeQuestions,
   normalizeModuleReferenceMaterials,
   normalizeModuleSubtopics,
+  validateModulePracticeQuestions,
   validateModuleReferenceMaterials,
   validateModuleSubtopics,
 } from "@/lib/training-modules";
@@ -99,6 +101,9 @@ export async function PATCH(
     const prevRefs = normalizeModuleReferenceMaterials(
       (existing as { reference_materials?: unknown }).reference_materials
     );
+    const prevPracticeQuestions = normalizeModulePracticeQuestions(
+      (existing as { practice_questions?: unknown }).practice_questions
+    );
 
     let nextSubtopics = prevSubtopics;
     if (body.subtopics !== undefined) {
@@ -124,6 +129,18 @@ export async function PATCH(
       nextRefs = refRes.items;
     }
 
+    let nextPracticeQuestions = prevPracticeQuestions;
+    if (body.practice_questions !== undefined) {
+      const pqRes = validateModulePracticeQuestions(body.practice_questions);
+      if (!pqRes.ok) {
+        return NextResponse.json(
+          { error: pqRes.error },
+          { status: 400, headers: NO_STORE_CACHE_HEADERS }
+        );
+      }
+      nextPracticeQuestions = pqRes.items;
+    }
+
     const updated = await db.$transaction(async (tx) => {
       const saved = await tx.trainingModule.update({
         where: { id },
@@ -133,6 +150,7 @@ export async function PATCH(
           details: nextDetails,
           subtopics: nextSubtopics,
           reference_materials: nextRefs,
+          practice_questions: nextPracticeQuestions,
         },
       });
 
@@ -347,6 +365,9 @@ export async function DELETE(
     );
     const prevRefs = normalizeModuleReferenceMaterials(
       (existing as { reference_materials?: unknown }).reference_materials
+    );
+    const prevPracticeQuestions = normalizeModulePracticeQuestions(
+      (existing as { practice_questions?: unknown }).practice_questions
     );
     await cleanupRemovedModulePdfs([...prevSubtopics, ...prevRefs], new Set());
 

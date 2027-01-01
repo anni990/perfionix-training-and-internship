@@ -2,7 +2,10 @@
 
 import { useState } from "react";
 import {
+  ChevronDown,
+  ChevronUp,
   FileText,
+  HelpCircle,
   Link2,
   Loader2,
   Plus,
@@ -11,6 +14,7 @@ import {
   X,
 } from "lucide-react";
 import type {
+  ModulePracticeQuestion,
   ModuleReferenceResource,
   ModuleSubtopicResource,
 } from "@/lib/training-modules";
@@ -18,8 +22,10 @@ import type {
 interface ModuleResourcesEditorProps {
   subtopics: ModuleSubtopicResource[];
   referenceMaterials: ModuleReferenceResource[];
+  practiceQuestions?: ModulePracticeQuestion[];
   onChangeSubtopics: (next: ModuleSubtopicResource[]) => void;
   onChangeReferenceMaterials: (next: ModuleReferenceResource[]) => void;
+  onChangePracticeQuestions?: (next: ModulePracticeQuestion[]) => void;
   onUploadError: (message: string) => void;
   disabled?: boolean;
 }
@@ -40,12 +46,15 @@ function formatKb(bytes: number | null | undefined): string {
 export function ModuleResourcesEditor({
   subtopics,
   referenceMaterials,
+  practiceQuestions = [],
   onChangeSubtopics,
   onChangeReferenceMaterials,
+  onChangePracticeQuestions,
   onUploadError,
   disabled = false,
 }: ModuleResourcesEditorProps) {
   const [uploadingKey, setUploadingKey] = useState<string | null>(null);
+  const [questionsExpanded, setQuestionsExpanded] = useState(false);
 
   const uploadPdfFile = async (
     key: string,
@@ -456,6 +465,169 @@ export function ModuleResourcesEditor({
           </div>
         ) : null}
       </div>
+
+      {/* Practice Questions */}
+      {onChangePracticeQuestions ? (
+        <div className="rounded-xl border border-white/10 bg-[#090a0f]/80 p-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <p className="inline-flex items-center gap-1.5 text-xs font-semibold text-cyan-300">
+                <HelpCircle className="h-3.5 w-3.5" />
+                Practice Questions ({practiceQuestions.length})
+              </p>
+              <p className="text-[11px] text-slate-400">
+                Add practice questions for students to solve in this module (synced automatically to Student Dashboard).
+              </p>
+            </div>
+            <button
+              type="button"
+              disabled={disabled}
+              onClick={() => {
+                setQuestionsExpanded(true);
+                onChangePracticeQuestions([
+                  ...practiceQuestions,
+                  {
+                    id: makeTempId("pq"),
+                    question: "",
+                    hint: null,
+                    difficulty: "MEDIUM",
+                    created_at: new Date().toISOString(),
+                  },
+                ]);
+              }}
+              className="inline-flex items-center gap-1 rounded-lg border border-cyan-400/35 bg-cyan-400/10 px-2.5 py-1 text-[11px] font-semibold text-cyan-200 hover:bg-cyan-400/20 disabled:opacity-40"
+            >
+              <Plus className="h-3 w-3" />
+              Add Question
+            </button>
+          </div>
+
+          {practiceQuestions.length > 0 ? (() => {
+            const hasMoreQuestions = practiceQuestions.length > 2;
+            const hasLongQuestionText = practiceQuestions.some(
+              (pq) => pq.question.trim().length > 100 || pq.question.includes("\n")
+            );
+            const showQuestionsToggle = hasMoreQuestions || hasLongQuestionText;
+
+            return (
+              <div className="mt-2.5 space-y-2.5">
+                {(questionsExpanded
+                  ? practiceQuestions
+                  : practiceQuestions.slice(0, 2)
+                ).map((pq, idx) => (
+                  <div
+                    key={pq.id}
+                    className="space-y-2 rounded-lg border border-white/10 bg-[#0e1118] p-2.5"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-mono text-[10px] font-semibold text-slate-400">
+                        Question #{idx + 1}
+                      </span>
+                      <div className="flex items-center gap-2">
+                        <select
+                          value={pq.difficulty}
+                          disabled={disabled}
+                          onChange={(e) =>
+                            onChangePracticeQuestions(
+                              practiceQuestions.map((item) =>
+                                item.id === pq.id
+                                  ? {
+                                      ...item,
+                                      difficulty: e.target.value as
+                                        | "EASY"
+                                        | "MEDIUM"
+                                        | "HARD",
+                                    }
+                                  : item
+                              )
+                            )
+                          }
+                          className="rounded-md border border-white/10 bg-[#090a0f] px-2 py-1 text-[11px] font-medium text-slate-200 focus:border-cyan-300 focus:outline-none"
+                        >
+                          <option value="EASY">Easy</option>
+                          <option value="MEDIUM">Medium</option>
+                          <option value="HARD">Hard</option>
+                        </select>
+                        <button
+                          type="button"
+                          disabled={disabled}
+                          onClick={() =>
+                            onChangePracticeQuestions(
+                              practiceQuestions.filter((item) => item.id !== pq.id)
+                            )
+                          }
+                          className="rounded-md p-1 text-slate-400 hover:bg-rose-500/15 hover:text-rose-300 disabled:opacity-40"
+                          title="Delete question"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    </div>
+
+                    <textarea
+                      rows={questionsExpanded ? 6 : 2}
+                      maxLength={2000}
+                      value={pq.question}
+                      disabled={disabled}
+                      onChange={(e) =>
+                        onChangePracticeQuestions(
+                          practiceQuestions.map((item) =>
+                            item.id === pq.id
+                              ? { ...item, question: e.target.value }
+                              : item
+                          )
+                        )
+                      }
+                      placeholder="Write the practice question or problem statement..."
+                      className="perfionix-scrollbar w-full resize-none rounded-lg border border-white/10 bg-[#090a0f] px-2.5 py-1.5 text-xs text-white placeholder-slate-500 focus:border-cyan-300 focus:outline-none"
+                    />
+
+                    <input
+                      type="text"
+                      maxLength={1000}
+                      value={pq.hint ?? ""}
+                      disabled={disabled}
+                      onChange={(e) =>
+                        onChangePracticeQuestions(
+                          practiceQuestions.map((item) =>
+                            item.id === pq.id
+                              ? { ...item, hint: e.target.value || null }
+                              : item
+                          )
+                        )
+                      }
+                      placeholder="Optional hint or approach note..."
+                      className="w-full rounded-lg border border-white/10 bg-[#090a0f] px-2.5 py-1.5 text-xs text-white placeholder-slate-500 focus:border-cyan-300 focus:outline-none"
+                    />
+                  </div>
+                ))}
+
+                {showQuestionsToggle ? (
+                  <button
+                    type="button"
+                    onClick={() => setQuestionsExpanded((prev) => !prev)}
+                    aria-expanded={questionsExpanded}
+                    className="inline-flex items-center gap-1 rounded-lg border border-cyan-400/30 bg-cyan-400/10 px-2.5 py-1 text-[11px] font-semibold text-cyan-300 transition hover:bg-cyan-400/20"
+                  >
+                    <span>
+                      {questionsExpanded
+                        ? "View Less"
+                        : hasMoreQuestions
+                          ? `View More (+${practiceQuestions.length - 2} more)`
+                          : "View More"}
+                    </span>
+                    {questionsExpanded ? (
+                      <ChevronUp className="h-3.5 w-3.5" />
+                    ) : (
+                      <ChevronDown className="h-3.5 w-3.5" />
+                    )}
+                  </button>
+                ) : null}
+              </div>
+            );
+          })() : null}
+        </div>
+      ) : null}
     </div>
   );
 }
