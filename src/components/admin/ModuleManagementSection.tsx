@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import { ModuleResourcesEditor } from "@/components/admin/ModuleResourcesEditor";
 import type {
+  ModulePracticeQuestion,
   ModuleReferenceResource,
   ModuleSubtopicResource,
 } from "@/lib/training-modules";
@@ -30,6 +31,7 @@ export interface DynamicTrainingModule {
   doubts_count: number;
   subtopics?: ModuleSubtopicResource[];
   reference_materials?: ModuleReferenceResource[];
+  practice_questions?: ModulePracticeQuestion[];
   created_at: string;
   updated_at: string;
 }
@@ -54,6 +56,7 @@ export function ModuleManagementSection({
   const [detailsInput, setDetailsInput] = useState("");
   const [subtopicsInput, setSubtopicsInput] = useState<ModuleSubtopicResource[]>([]);
   const [refsInput, setRefsInput] = useState<ModuleReferenceResource[]>([]);
+  const [practiceQuestionsInput, setPracticeQuestionsInput] = useState<ModulePracticeQuestion[]>([]);
 
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editName, setEditName] = useState("");
@@ -61,6 +64,7 @@ export function ModuleManagementSection({
   const [editDetails, setEditDetails] = useState("");
   const [editSubtopics, setEditSubtopics] = useState<ModuleSubtopicResource[]>([]);
   const [editRefs, setEditRefs] = useState<ModuleReferenceResource[]>([]);
+  const [editPracticeQuestions, setEditPracticeQuestions] = useState<ModulePracticeQuestion[]>([]);
 
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [confirmDeleteMod, setConfirmDeleteMod] =
@@ -84,6 +88,7 @@ export function ModuleManagementSection({
           details: detailsInput.trim(),
           subtopics: subtopicsInput,
           reference_materials: refsInput,
+          practice_questions: practiceQuestionsInput,
         }),
       });
       const body = await res.json().catch(() => ({}));
@@ -96,6 +101,7 @@ export function ModuleManagementSection({
       setDetailsInput("");
       setSubtopicsInput([]);
       setRefsInput([]);
+      setPracticeQuestionsInput([]);
       onNotice(`Module "${body.module?.name}" added successfully.`);
       onBroadcast();
       await onRefresh();
@@ -113,6 +119,7 @@ export function ModuleManagementSection({
     setEditDetails(mod.details);
     setEditSubtopics(mod.subtopics ?? []);
     setEditRefs(mod.reference_materials ?? []);
+    setEditPracticeQuestions(mod.practice_questions ?? []);
     onError("");
   };
 
@@ -133,6 +140,7 @@ export function ModuleManagementSection({
           details: editDetails.trim(),
           subtopics: editSubtopics,
           reference_materials: editRefs,
+          practice_questions: editPracticeQuestions,
         }),
       });
       const body = await res.json().catch(() => ({}));
@@ -285,8 +293,10 @@ export function ModuleManagementSection({
         <ModuleResourcesEditor
           subtopics={subtopicsInput}
           referenceMaterials={refsInput}
+          practiceQuestions={practiceQuestionsInput}
           onChangeSubtopics={setSubtopicsInput}
           onChangeReferenceMaterials={setRefsInput}
+          onChangePracticeQuestions={setPracticeQuestionsInput}
           onUploadError={onError}
           disabled={busyKey === "add-module"}
         />
@@ -319,7 +329,8 @@ export function ModuleManagementSection({
         </div>
 
         <div className="perfionix-scrollbar max-h-[540px] space-y-3 overflow-y-auto pr-1">
-          {modules.map((mod, index) => {
+          {[...modules].reverse().map((mod, displayIndex) => {
+            const index = modules.length - 1 - displayIndex;
             const isEditing = editingId === mod.id;
             const hasLinkedData =
               mod.assignments_count > 0 ||
@@ -389,8 +400,10 @@ export function ModuleManagementSection({
                     <ModuleResourcesEditor
                       subtopics={editSubtopics}
                       referenceMaterials={editRefs}
+                      practiceQuestions={editPracticeQuestions}
                       onChangeSubtopics={setEditSubtopics}
                       onChangeReferenceMaterials={setEditRefs}
+                      onChangePracticeQuestions={setEditPracticeQuestions}
                       onUploadError={onError}
                       disabled={busyKey === `edit-mod-${mod.id}`}
                     />
@@ -468,14 +481,19 @@ export function ModuleManagementSection({
                             References: {mod.reference_materials?.length}
                           </span>
                         ) : null}
+                        {(mod.practice_questions?.length ?? 0) > 0 ? (
+                          <span className="rounded-full border border-cyan-400/25 bg-cyan-400/10 px-2.5 py-0.5 text-cyan-200">
+                            Questions: {mod.practice_questions?.length}
+                          </span>
+                        ) : null}
                       </div>
                     </div>
 
                     <div className="flex shrink-0 items-center gap-1.5">
                       <button
                         type="button"
-                        disabled={Boolean(busyKey) || index === 0}
-                        onClick={() => void handleReorder(index, -1)}
+                        disabled={Boolean(busyKey) || displayIndex === 0}
+                        onClick={() => void handleReorder(index, 1)}
                         className="rounded-lg border border-white/10 bg-white/[0.04] p-1.5 text-slate-300 hover:bg-white/10 disabled:opacity-30"
                         title="Move Up"
                       >
@@ -483,8 +501,10 @@ export function ModuleManagementSection({
                       </button>
                       <button
                         type="button"
-                        disabled={Boolean(busyKey) || index === modules.length - 1}
-                        onClick={() => void handleReorder(index, 1)}
+                        disabled={
+                          Boolean(busyKey) || displayIndex === modules.length - 1
+                        }
+                        onClick={() => void handleReorder(index, -1)}
                         className="rounded-lg border border-white/10 bg-white/[0.04] p-1.5 text-slate-300 hover:bg-white/10 disabled:opacity-30"
                         title="Move Down"
                       >

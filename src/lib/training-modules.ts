@@ -103,6 +103,14 @@ export interface ModuleReferenceResource {
   created_at: string;
 }
 
+export interface ModulePracticeQuestion {
+  id: string;
+  question: string;
+  hint: string | null;
+  difficulty: "EASY" | "MEDIUM" | "HARD";
+  created_at: string;
+}
+
 function isValidHttpUrl(raw: string): boolean {
   try {
     const parsed = new URL(raw);
@@ -310,6 +318,82 @@ export async function cleanupRemovedModulePdfs(
   }
 }
 
+export function normalizeModulePracticeQuestions(
+  raw: unknown
+): ModulePracticeQuestion[] {
+  if (!Array.isArray(raw)) return [];
+  const out: ModulePracticeQuestion[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== "object") continue;
+    const obj = item as Record<string, unknown>;
+    const question = String(obj.question ?? "").trim();
+    if (!question) continue;
+    const rawDiff = String(obj.difficulty ?? "MEDIUM").trim().toUpperCase();
+    const difficulty: "EASY" | "MEDIUM" | "HARD" =
+      rawDiff === "EASY" || rawDiff === "HARD" ? rawDiff : "MEDIUM";
+    const hint = String(obj.hint ?? "").trim().slice(0, 1000) || null;
+    out.push({
+      id: String(obj.id ?? "").trim() || `pq_${crypto.randomUUID().slice(0, 12)}`,
+      question: question.slice(0, 2000),
+      hint,
+      difficulty,
+      created_at:
+        typeof obj.created_at === "string" && obj.created_at
+          ? obj.created_at
+          : new Date().toISOString(),
+    });
+  }
+  return out;
+}
+
+export function validateModulePracticeQuestions(
+  raw: unknown
+): { ok: true; items: ModulePracticeQuestion[] } | { ok: false; error: string } {
+  if (raw === undefined || raw === null) return { ok: true, items: [] };
+  if (!Array.isArray(raw)) {
+    return { ok: false, error: "Practice questions must be an array." };
+  }
+  if (raw.length > 50) {
+    return { ok: false, error: "A module can have at most 50 practice questions." };
+  }
+  const items: ModulePracticeQuestion[] = [];
+  for (let i = 0; i < raw.length; i += 1) {
+    const entry = raw[i];
+    if (!entry || typeof entry !== "object") {
+      return { ok: false, error: `Invalid practice question entry #${i + 1}.` };
+    }
+    const obj = entry as Record<string, unknown>;
+    const question = String(obj.question ?? "").trim();
+    if (question.length < 2 || question.length > 2000) {
+      return {
+        ok: false,
+        error: `Practice question #${i + 1} must be between 2 and 2000 characters.`,
+      };
+    }
+    const rawDiff = String(obj.difficulty ?? "MEDIUM").trim().toUpperCase();
+    const difficulty: "EASY" | "MEDIUM" | "HARD" =
+      rawDiff === "EASY" || rawDiff === "HARD" ? rawDiff : "MEDIUM";
+    const hint = String(obj.hint ?? "").trim();
+    if (hint.length > 1000) {
+      return {
+        ok: false,
+        error: `Practice question #${i + 1} hint must not exceed 1000 characters.`,
+      };
+    }
+    items.push({
+      id: String(obj.id ?? "").trim() || `pq_${crypto.randomUUID().slice(0, 12)}`,
+      question,
+      hint: hint || null,
+      difficulty,
+      created_at:
+        typeof obj.created_at === "string" && obj.created_at
+          ? obj.created_at
+          : new Date().toISOString(),
+    });
+  }
+  return { ok: true, items };
+}
+
 export async function listDynamicTrainingModules() {
   await ensureDefaultTrainingModules();
 
@@ -376,6 +460,9 @@ export async function listDynamicTrainingModules() {
       subtopics: normalizeModuleSubtopics((mod as { subtopics?: unknown }).subtopics),
       reference_materials: normalizeModuleReferenceMaterials(
         (mod as { reference_materials?: unknown }).reference_materials
+      ),
+      practice_questions: normalizeModulePracticeQuestions(
+        (mod as { practice_questions?: unknown }).practice_questions
       ),
       created_at: mod.created_at.toISOString(),
       updated_at: mod.updated_at.toISOString(),

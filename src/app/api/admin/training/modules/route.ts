@@ -6,6 +6,7 @@ import { db } from "@/lib/db";
 import {
   ensureDefaultTrainingModules,
   listDynamicTrainingModules,
+  validateModulePracticeQuestions,
   validateModuleReferenceMaterials,
   validateModuleSubtopics,
 } from "@/lib/training-modules";
@@ -105,6 +106,14 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    const pqRes = validateModulePracticeQuestions(body?.practice_questions);
+    if (!pqRes.ok) {
+      return NextResponse.json(
+        { error: pqRes.error },
+        { status: 400, headers: NO_STORE_CACHE_HEADERS }
+      );
+    }
+
     const maxSort = await db.trainingModule.aggregate({
       _max: { sort_order: true },
     });
@@ -118,6 +127,7 @@ export async function POST(request: NextRequest) {
         sort_order: nextOrder,
         subtopics: subtopicsRes.items,
         reference_materials: refsRes.items,
+        practice_questions: pqRes.items,
       },
     });
 

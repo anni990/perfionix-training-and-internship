@@ -26,3 +26,5 @@ yarn-error.log*
 
 # student personal data
 /transactions.csv
+
+next-env.d.ts
